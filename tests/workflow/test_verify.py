@@ -85,7 +85,83 @@ def test_source_archive_rejects_unverified_local_review_files(
                     arcname=f"ppt_generator-0.8.1/{path.relative_to(workflow_root)}",
                 )
     with pytest.raises(ValueError, match="Unverified file in source archive"):
-        verify.verify_sdist_sources(archive_path, "0.8.1", snapshot)
+        verify.verify_sdist_sources(archive_path, "0.8.1", snapshot, workflow_root)
+
+
+def _source_archive(root: Path, path: Path, *, skip: str | None = None) -> Path:
+    with tarfile.open(path, "w:gz") as archive:
+        for file in root.rglob("*"):
+            name = str(file.relative_to(root))
+            if file.is_file() and name != skip:
+                archive.add(file, arcname=f"ppt_generator-0.8.1/{name}")
+    return path
+
+
+def test_source_archive_requires_every_declared_include(
+    workflow_root: Path, workflow_environment, tmp_path: Path
+) -> None:
+    snapshot = verify.source_snapshot(workflow_root)
+    complete = _source_archive(workflow_root, tmp_path / "complete.tar.gz")
+    verify.verify_sdist_sources(complete, "0.8.1", snapshot, workflow_root)
+    partial = _source_archive(
+        workflow_root, tmp_path / "partial.tar.gz", skip="src/ppt_generator/__init__.py"
+    )
+    with pytest.raises(ValueError, match="missing required files"):
+        verify.verify_sdist_sources(partial, "0.8.1", snapshot, workflow_root)
+
+
+def test_sdist_includes_are_read_from_pyproject(workflow_root: Path) -> None:
+    assert verify.sdist_include_paths(workflow_root)[0] == "src/ppt_generator"
+    (workflow_root / "pyproject.toml").write_text('[project]\nname = "x"\n')
+    with pytest.raises(ValueError, match="only-include"):
+        verify.sdist_include_paths(workflow_root)
+
+
+def _uv_reports(monkeypatch: pytest.MonkeyPatch, version: str) -> None:
+    original = verify.subprocess.check_output
+
+    def output(command: list[str], **kwargs) -> str | bytes:
+        if command == ["uv", "--version"]:
+            return f"uv {version}\n"
+        return original(command, **kwargs)
+
+    monkeypatch.setattr(verify.subprocess, "check_output", output)
+
+
+def test_ci_rejects_an_unpinned_uv_before_checks(
+    workflow_root: Path,
+    workflow_environment,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _uv_reports(monkeypatch, "0.9.9")
+    monkeypatch.setenv("CI", "true")
+    output = tmp_path / "run"
+    assert verify.verify(workflow_root, output, 1) == 1
+    result = json.loads((output / "result.json").read_text())
+    assert not result["steps"] and "requires uv 0.9.2" in result["error"]
+
+
+def test_local_unpinned_uv_still_checks_but_is_not_publishable(
+    workflow_root: Path,
+    workflow_environment,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _uv_reports(monkeypatch, "0.9.9")
+    monkeypatch.delenv("CI", raising=False)
+    executed = []
+
+    def stop(self, name: str, *args, **kwargs) -> None:
+        executed.append(name)
+        raise RuntimeError("stop after the first check starts")
+
+    monkeypatch.setattr(verify.Runner, "run", stop)
+    output = tmp_path / "run"
+    assert verify.verify(workflow_root, output, 1) == 1
+    result = json.loads((output / "result.json").read_text())
+    assert executed == ["sync"]
+    assert result["toolchain_pinned"] is False
 
 
 def test_staging_contains_only_verified_source_files(
@@ -177,5 +253,5 @@ def test_verification_records_only_complete_unchanged_runs(
     if failure is None:
         proof = result["provenance"]
         assert proof["commit"] == "a" * 40
-        assert proof["full_suite"] and proof["clean"]
+        assert proof["full_suite"] and proof["clean"] and proof["toolchain_pinned"]
         assert len(proof["artifacts"]) == 2

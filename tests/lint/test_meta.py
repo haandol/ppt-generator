@@ -438,3 +438,26 @@ class TestRuleLayerMapCoverage:
         valid = {"layout", "section", "content", "cross"}
         bad = {r: lyr for r, lyr in RULE_LAYER_MAP.items() if lyr not in valid}
         assert not bad, f"허용되지 않는 layer 값: {bad}"
+
+    def test_registered_rules_emit_only_their_layer(self) -> None:
+        """RULES_BY_LAYER 등록 위치와 RULE_LAYER_MAP 분류가 어긋나면 layer 필터가
+        규칙을 건너뛰거나 계산 후 버린다."""
+        import inspect
+        import re
+
+        from ppt_generator.interfaces.spec_utils.lint_rules import RULES_BY_LAYER
+        from ppt_generator.interfaces.spec_utils.lint_types import RULE_LAYER_MAP
+
+        pattern = re.compile(r'rule="([a-z][a-z0-9-]+)"')
+        mismatched: dict[str, list[str]] = {}
+        for layer, rules in RULES_BY_LAYER.items():
+            for rule in rules:
+                source = inspect.getsource(inspect.getmodule(rule))
+                wrong = [
+                    rid
+                    for rid in pattern.findall(source)
+                    if RULE_LAYER_MAP.get(rid) != layer
+                ]
+                if wrong:
+                    mismatched[f"{layer}:{rule.__name__}"] = sorted(set(wrong))
+        assert not mismatched, f"등록 layer 와 다른 rule id 를 내는 규칙: {mismatched}"

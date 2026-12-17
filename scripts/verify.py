@@ -135,8 +135,18 @@ def verify_wheel_sources(wheel: Path, snapshot: dict) -> None:
                 raise ValueError(f"Wheel differs from verified source: {member}")
 
 
-def verify_sdist_sources(sdist: Path, version: str, snapshot: dict) -> None:
-    """검사하지 않은 로컬 산출물이 소스 배포본에 섞이지 않았는지 확인한다."""
+def sdist_include_paths(root: Path) -> list[str]:
+    """pyproject 의 sdist only-include 를 배포본 필수 경로의 단일 출처로 읽는다."""
+    project = tomllib.loads((root / "pyproject.toml").read_text())
+    try:
+        paths = project["tool"]["hatch"]["build"]["targets"]["sdist"]["only-include"]
+    except KeyError as exc:
+        raise ValueError("pyproject.toml must declare the sdist only-include") from exc
+    return [path.rstrip("/") for path in paths]
+
+
+def verify_sdist_sources(sdist: Path, version: str, snapshot: dict, root: Path) -> None:
+    """검사하지 않은 파일이 섞이지 않고, 포함하기로 한 소스가 빠지지 않았는지 확인한다."""
     prefix = f"ppt_generator-{version}/"
     seen = set()
     with tarfile.open(sdist, "r|gz") as archive:
@@ -155,14 +165,12 @@ def verify_sdist_sources(sdist: Path, version: str, snapshot: dict) -> None:
             if actual != snapshot["files"][name]["sha256"]:
                 raise ValueError(f"Source archive differs from verified input: {name}")
             seen.add(name)
+    included = sdist_include_paths(root)
     required = {
         name
         for name in snapshot["files"]
-        if name.startswith(
-            ("src/ppt_generator/", "skills/", "scripts/", ".claude-plugin/")
-        )
+        if any(name == path or name.startswith(f"{path}/") for path in included)
     }
-    required |= {"pyproject.toml", "uv.lock", ".python-version", ".uv-version"}
     if missing := required - seen:
         raise ValueError(f"Source archive is missing required files: {sorted(missing)}")
 
@@ -190,6 +198,7 @@ def write_provenance(
     *,
     python_version: str,
     uv_version: str,
+    toolchain_pinned: bool,
     lock_sha256: str,
 ) -> dict:
     """게시 가능한 산출물에 소스·도구 버전과 내용 해시를 결속한다."""
@@ -208,6 +217,7 @@ def write_provenance(
         "clean": snapshot["clean"],
         "python": python_version,
         "uv": uv_version,
+        "toolchain_pinned": toolchain_pinned,
         "lock_sha256": lock_sha256,
         "artifacts": artifacts,
     }
@@ -244,10 +254,18 @@ def verify(root: Path, output: Path, workers: int) -> int:
         uv_version = subprocess.check_output(["uv", "--version"], text=True).split()[1]
         expected_uv = (root / ".uv-version").read_text().strip()
         expected_python = (root / ".python-version").read_text().strip()
-        if uv_version != expected_uv:
-            raise ValueError(
-                f"Verification requires uv {expected_uv}; found {uv_version}"
+        toolchain_pinned = uv_version == expected_uv
+        if not toolchain_pinned:
+            if os.environ.get("CI"):
+                raise ValueError(
+                    f"Verification requires uv {expected_uv}; found {uv_version}"
+                )
+            print(
+                f"Warning: uv {uv_version} differs from pinned {expected_uv}; "
+                "checks still run, but the artifacts are not publishable",
+                flush=True,
             )
+        result["toolchain_pinned"] = toolchain_pinned
         runner.run(
             "sync",
             [
@@ -315,7 +333,9 @@ def verify(root: Path, output: Path, workers: int) -> int:
                 ],
             )
         wheel = dist / f"ppt_generator-{version}-py3-none-any.whl"
-        verify_sdist_sources(dist / f"ppt_generator-{version}.tar.gz", version, before)
+        verify_sdist_sources(
+            dist / f"ppt_generator-{version}.tar.gz", version, before, root
+        )
         verify_wheel_sources(wheel, before)
         runner.run(
             "package-smoke",
@@ -338,6 +358,7 @@ def verify(root: Path, output: Path, workers: int) -> int:
             before,
             python_version=runtime,
             uv_version=uv_version,
+            toolchain_pinned=toolchain_pinned,
             lock_sha256=digest(root / "uv.lock"),
         )
         result["passed"] = True

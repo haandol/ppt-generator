@@ -7,6 +7,7 @@ from ppt_generator.interfaces.schemas import PptxSlideSpec
 from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
+    textbox_has_text,
 )
 
 _SLIDE_TITLE_MIN = SLIDE_TITLE_FONT_MIN_PT  # 24
@@ -15,7 +16,7 @@ _TITLE_SLIDE_TITLE_MIN = 36
 
 def check_title_font(spec: PptxSlideSpec, result: SlideLintResult) -> None:
     for idx, tb in enumerate(spec.textboxes):
-        has_text = any(run.text.strip() for para in tb.paragraphs for run in para.runs)
+        has_text = textbox_has_text(tb)
         if not has_text:
             continue
 

@@ -35,6 +35,9 @@ from ppt_generator.interfaces.spec_utils.lint_rules.font_range import (
 from ppt_generator.interfaces.spec_utils.lint_rules.grid_cell_coverage import (
     check_grid_cell_coverage,
 )
+from ppt_generator.interfaces.spec_utils.lint_rules.grid_cell_uniformity import (
+    check_grid_cell_uniformity,
+)
 from ppt_generator.interfaces.spec_utils.lint_rules.grid_plan_required import (
     check_grid_plan_required,
 )
@@ -96,6 +99,7 @@ RULES_BY_LAYER: dict[str, list] = {
     "layout": [
         check_grid_plan_required,
         check_grid_cell_coverage,
+        check_grid_cell_uniformity,
         check_region_stacking,
     ],
     "section": [

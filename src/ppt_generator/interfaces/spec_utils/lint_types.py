@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from ppt_generator.interfaces.schemas import PptxSlideSpec
+from ppt_generator.interfaces.schemas import PptxShape, PptxSlideSpec, PptxTextBox
 
 
 @dataclass(frozen=True)
@@ -152,12 +152,50 @@ def layer_for_rule(rule: str) -> str:
     return RULE_LAYER_MAP.get(rule, "content")
 
 
-def is_decorative(shape) -> bool:
+# ---------------------------------------------------------------------------
+# 규칙 간 공유 헬퍼 — 텍스트 유무와 사각형(left, top, right, bottom) 기하.
+# ---------------------------------------------------------------------------
+
+Rect = tuple[float, float, float, float]
+
+
+def textbox_has_text(tb: PptxTextBox) -> bool:
+    """공백이 아닌 run 텍스트가 하나라도 있는지."""
+    return any(run.text.strip() for para in tb.paragraphs for run in para.runs)
+
+
+def shape_has_text(shape: PptxShape) -> bool:
+    """shape.text 또는 paragraphs run 에 공백이 아닌 텍스트가 있는지."""
+    if shape.text and shape.text.strip():
+        return True
+    return any(run.text.strip() for para in shape.paragraphs for run in para.runs)
+
+
+def textbox_chars(tb: PptxTextBox) -> int:
+    return sum(len(run.text) for para in tb.paragraphs for run in para.runs if run.text)
+
+
+def rect_bounds(left: float, top: float, width: float, height: float) -> Rect:
+    return left, top, left + abs(width), top + abs(height)
+
+
+def element_bounds(element: PptxTextBox | PptxShape) -> Rect:
+    return rect_bounds(
+        element.left_px, element.top_px, element.width_px, element.height_px
+    )
+
+
+def rect_area(b: Rect) -> float:
+    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
+
+
+def intersection_area(a: Rect, b: Rect) -> float:
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return ix * iy
+
+
+def is_decorative(shape: PptxShape) -> bool:
     """장식 요소 판별: 텍스트 없는 얇은 shape."""
-    has_text = bool(shape.text and shape.text.strip())
-    if not has_text and shape.paragraphs:
-        has_text = any(
-            run.text.strip() for para in shape.paragraphs for run in para.runs
-        )
     is_thin = abs(shape.height_px) <= 10 or abs(shape.width_px) <= 10
-    return not has_text and is_thin
+    return not shape_has_text(shape) and is_thin

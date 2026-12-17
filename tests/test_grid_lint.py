@@ -405,6 +405,29 @@ class TestGridCellUniformity:
         violations = [v for v in result.violations if v.rule == "grid-cell-uniformity"]
         assert len(violations) == 0
 
+    def test_reported_under_its_own_layer_filter(self) -> None:
+        """grid-cell-uniformity 는 layout layer 규칙이므로 layout 필터에서 실행된다."""
+        plan = _three_cell_row_plan()
+        cards = [
+            _card(64, 148, 362, 472, grid_cell="c1"),
+            _card(458, 148, 362, 472, grid_cell="c2"),
+            _card(852, 148, 362, 520, grid_cell="c3"),
+        ]
+        spec = PptxSlideSpec(
+            slide_type="content",
+            textboxes=[_title_tb(grid_cell="h1")],
+            shapes=cards,
+            grid_plan=plan,
+        )
+        layout = lint_slide_spec(spec, layers=["layout"]).violations
+        assert [v.rule for v in layout if v.rule == "grid-cell-uniformity"] == [
+            "grid-cell-uniformity"
+        ]
+        staged = lint_slide_spec(
+            spec, layers=["layout"], stop_on_layer_error=True
+        ).violations
+        assert any(v.rule == "grid-cell-uniformity" for v in staged)
+
     def test_legacy_mode_when_grid_plan_absent(self) -> None:
         """grid_plan 없으면 기존 sibling-grid-uniformity legacy 검사 동작."""
         cards = [

@@ -21,6 +21,7 @@ from ppt_generator.interfaces.schemas import (
 from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
+    intersection_area,
 )
 
 
@@ -38,14 +39,6 @@ def _bbox(node: LayoutNode) -> tuple[float, float, float, float] | None:
         node.left_px + abs(node.width_px),
         node.top_px + abs(node.height_px),
     )
-
-
-def _intersection_area(
-    a: tuple[float, float, float, float], b: tuple[float, float, float, float]
-) -> float:
-    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    return ix * iy
 
 
 def _contained(
@@ -79,7 +72,7 @@ def _walk(
         node_a, bbox_a = siblings_with_bbox[i]
         for j in range(i + 1, len(siblings_with_bbox)):
             node_b, bbox_b = siblings_with_bbox[j]
-            inter = _intersection_area(bbox_a, bbox_b)
+            inter = intersection_area(bbox_a, bbox_b)
             if inter > 1.0:  # 1px tolerance
                 result.violations.append(
                     LintViolation(

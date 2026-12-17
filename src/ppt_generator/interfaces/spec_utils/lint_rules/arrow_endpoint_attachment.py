@@ -24,13 +24,8 @@ from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
     is_decorative,
+    shape_has_text,
 )
-
-
-def _has_text(shape: PptxShape) -> bool:
-    if shape.text and shape.text.strip():
-        return True
-    return any(run.text.strip() for para in shape.paragraphs for run in para.runs)
 
 
 def _is_attachable_box(shape: PptxShape) -> bool:
@@ -39,7 +34,7 @@ def _is_attachable_box(shape: PptxShape) -> bool:
         return False
     if is_decorative(shape):
         return False
-    if not _has_text(shape) and shape.fill_color is None:
+    if not shape_has_text(shape) and shape.fill_color is None:
         return False
     return True
 

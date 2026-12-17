@@ -18,6 +18,9 @@ def workflow_root(tmp_path: Path) -> Path:
     (root / "src/ppt_generator/__init__.py").write_text('"""Fixture package."""\n')
     (root / "pyproject.toml").write_text(
         '[project]\nname = "ppt-generator"\nversion = "0.8.1"\n'
+        "[tool.hatch.build.targets.sdist]\n"
+        'only-include = ["src/ppt_generator", ".claude-plugin", ".python-version",'
+        ' ".uv-version", "pyproject.toml", "uv.lock"]\n'
     )
     (root / "uv.lock").write_text(
         '[[package]]\nname = "ppt-generator"\nversion = "0.8.1"\n'

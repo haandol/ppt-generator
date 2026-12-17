@@ -7,6 +7,7 @@ from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
     is_decorative,
+    textbox_has_text,
 )
 from ppt_generator.interfaces.text_measurement import (
     calculate_required_height,
@@ -26,7 +27,7 @@ def check_text_overflow(spec: PptxSlideSpec, result: SlideLintResult) -> None:
 
 def _check_textboxes(spec: PptxSlideSpec, result: SlideLintResult) -> None:
     for idx, tb in enumerate(spec.textboxes):
-        has_text = any(run.text.strip() for para in tb.paragraphs for run in para.runs)
+        has_text = textbox_has_text(tb)
         if not has_text:
             continue
 

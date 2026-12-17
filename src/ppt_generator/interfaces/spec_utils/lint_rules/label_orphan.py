@@ -34,6 +34,8 @@ from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
     is_decorative,
+    rect_bounds,
+    shape_has_text,
 )
 
 
@@ -81,18 +83,9 @@ def _is_attachable_shape(shape: PptxShape) -> bool:
         return False
     if is_decorative(shape):
         return False
-    has_text = bool(shape.text and shape.text.strip()) or any(
-        run.text.strip() for para in shape.paragraphs for run in para.runs
-    )
-    if not has_text and shape.fill_color is None:
+    if not shape_has_text(shape) and shape.fill_color is None:
         return False
     return True
-
-
-def _bounds(
-    left: float, top: float, width: float, height: float
-) -> tuple[float, float, float, float]:
-    return left, top, left + abs(width), top + abs(height)
 
 
 def _rect_distance(
@@ -109,7 +102,7 @@ def _rect_distance(
 
 def check_label_orphan(spec: PptxSlideSpec, result: SlideLintResult) -> None:
     boxes: list[tuple[float, float, float, float]] = [
-        _bounds(s.left_px, s.top_px, s.width_px, s.height_px)
+        rect_bounds(s.left_px, s.top_px, s.width_px, s.height_px)
         for s in spec.shapes
         if _is_attachable_shape(s)
     ]
@@ -122,7 +115,7 @@ def check_label_orphan(spec: PptxSlideSpec, result: SlideLintResult) -> None:
         region = _cell_region(spec.grid_plan, tb.grid_cell)
         if region in ("header", "footer"):
             continue
-        tb_bounds = _bounds(tb.left_px, tb.top_px, tb.width_px, tb.height_px)
+        tb_bounds = rect_bounds(tb.left_px, tb.top_px, tb.width_px, tb.height_px)
         nearest = min(_rect_distance(tb_bounds, b) for b in boxes)
         if nearest <= LINT_LABEL_ORPHAN_PROXIMITY_PX:
             continue

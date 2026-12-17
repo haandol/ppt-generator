@@ -22,31 +22,16 @@ from ppt_generator.interfaces.constants import LINT_TEXTBOX_INTRUSION_RATIO
 from ppt_generator.interfaces.schemas import (
     PptxShape,
     PptxSlideSpec,
-    PptxTextBox,
 )
 from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
+    intersection_area,
     is_decorative,
+    rect_area,
+    rect_bounds,
+    textbox_chars,
 )
-
-
-def _bounds(
-    left: float, top: float, width: float, height: float
-) -> tuple[float, float, float, float]:
-    return left, top, left + abs(width), top + abs(height)
-
-
-def _rect_area(b: tuple[float, float, float, float]) -> float:
-    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
-
-
-def _intersection_area(
-    a: tuple[float, float, float, float], b: tuple[float, float, float, float]
-) -> float:
-    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    return ix * iy
 
 
 def _is_filled_card(shape: PptxShape) -> bool:
@@ -57,10 +42,6 @@ def _is_filled_card(shape: PptxShape) -> bool:
     if shape.fill_color is None:
         return False
     return True
-
-
-def _textbox_chars(tb: PptxTextBox) -> int:
-    return sum(len(run.text) for para in tb.paragraphs for run in para.runs if run.text)
 
 
 def _is_container_child(
@@ -92,7 +73,7 @@ def _is_container_child(
 
 def check_textbox_shape_intrusion(spec: PptxSlideSpec, result: SlideLintResult) -> None:
     cards: list[tuple[int, PptxShape, tuple[float, float, float, float]]] = [
-        (i, s, _bounds(s.left_px, s.top_px, s.width_px, s.height_px))
+        (i, s, rect_bounds(s.left_px, s.top_px, s.width_px, s.height_px))
         for i, s in enumerate(spec.shapes)
         if _is_filled_card(s)
     ]
@@ -100,15 +81,15 @@ def check_textbox_shape_intrusion(spec: PptxSlideSpec, result: SlideLintResult) 
         return
 
     for tb_idx, tb in enumerate(spec.textboxes):
-        if _textbox_chars(tb) == 0:
+        if textbox_chars(tb) == 0:
             continue
-        tb_bounds = _bounds(tb.left_px, tb.top_px, tb.width_px, tb.height_px)
-        tb_area = _rect_area(tb_bounds)
+        tb_bounds = rect_bounds(tb.left_px, tb.top_px, tb.width_px, tb.height_px)
+        tb_area = rect_area(tb_bounds)
         if tb_area <= 0:
             continue
 
         for card_idx, card_shape, card_bounds in cards:
-            inter = _intersection_area(tb_bounds, card_bounds)
+            inter = intersection_area(tb_bounds, card_bounds)
             if inter <= 0:
                 continue
             if _is_container_child(tb_bounds, card_shape, card_bounds, tb.grid_cell):

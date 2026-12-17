@@ -27,6 +27,7 @@ from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
     layer_for_rule,
+    textbox_has_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -180,7 +181,7 @@ def _clean_spec(spec: PptxSlideSpec) -> PptxSlideSpec:
     """
     cleaned_tbs: list[PptxTextBox] = []
     for tb in spec.textboxes:
-        has_text = any(run.text.strip() for para in tb.paragraphs for run in para.runs)
+        has_text = textbox_has_text(tb)
         if has_text:
             cleaned_tbs.append(tb)
     return replace(spec, textboxes=cleaned_tbs)

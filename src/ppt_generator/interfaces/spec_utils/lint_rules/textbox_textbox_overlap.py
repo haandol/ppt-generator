@@ -26,41 +26,20 @@ from ppt_generator.interfaces.schemas import PptxSlideSpec, PptxTextBox
 from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
+    element_bounds,
+    intersection_area,
+    rect_area,
+    textbox_chars,
 )
-
-
-def _bounds(tb: PptxTextBox) -> tuple[float, float, float, float]:
-    return (
-        tb.left_px,
-        tb.top_px,
-        tb.left_px + abs(tb.width_px),
-        tb.top_px + abs(tb.height_px),
-    )
-
-
-def _rect_area(b: tuple[float, float, float, float]) -> float:
-    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
-
-
-def _intersection_area(
-    a: tuple[float, float, float, float], b: tuple[float, float, float, float]
-) -> float:
-    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    return ix * iy
-
-
-def _textbox_chars(tb: PptxTextBox) -> int:
-    return sum(len(run.text) for para in tb.paragraphs for run in para.runs if run.text)
 
 
 def check_textbox_textbox_overlap(spec: PptxSlideSpec, result: SlideLintResult) -> None:
     boxes: list[tuple[int, PptxTextBox, tuple[float, float, float, float], float]] = []
     for i, tb in enumerate(spec.textboxes):
-        if _textbox_chars(tb) == 0:
+        if textbox_chars(tb) == 0:
             continue
-        b = _bounds(tb)
-        a = _rect_area(b)
+        b = element_bounds(tb)
+        a = rect_area(b)
         if a <= 0:
             continue
         boxes.append((i, tb, b, a))
@@ -70,7 +49,7 @@ def check_textbox_textbox_overlap(spec: PptxSlideSpec, result: SlideLintResult) 
         idx_a, _tb_a, b_a, area_a = boxes[i]
         for j in range(i + 1, n):
             idx_b, _tb_b, b_b, area_b = boxes[j]
-            inter = _intersection_area(b_a, b_b)
+            inter = intersection_area(b_a, b_b)
             if inter <= 0:
                 continue
             ratio = inter / min(area_a, area_b)

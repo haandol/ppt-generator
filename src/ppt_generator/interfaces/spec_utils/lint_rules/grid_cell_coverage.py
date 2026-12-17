@@ -11,18 +11,13 @@ decorative element(예: 화살표, divider line) 는 grid_cell=None 이 정상�
 
 from __future__ import annotations
 
-from ppt_generator.interfaces.schemas import PptxShape, PptxSlideSpec
+from ppt_generator.interfaces.schemas import PptxSlideSpec
 from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
     is_decorative,
+    shape_has_text,
 )
-
-
-def _has_text(shape: PptxShape) -> bool:
-    if shape.text and shape.text.strip():
-        return True
-    return any(run.text.strip() for para in shape.paragraphs for run in para.runs)
 
 
 def check_grid_cell_coverage(spec: PptxSlideSpec, result: SlideLintResult) -> None:
@@ -71,7 +66,7 @@ def check_grid_cell_coverage(spec: PptxSlideSpec, result: SlideLintResult) -> No
     for idx, sh in enumerate(spec.shapes):
         if is_decorative(sh):
             continue
-        if not _has_text(sh) and sh.fill_color is None:
+        if not shape_has_text(sh) and sh.fill_color is None:
             continue
         if sh.grid_cell is None:
             result.violations.append(

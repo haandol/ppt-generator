@@ -147,9 +147,11 @@ def validate_artifacts(directory: Path, commit: str) -> tuple[str, list[Path]]:
     proof = json.loads((directory / "provenance.json").read_text())
     if proof.get("schema_version") != 1 or proof.get("commit") != commit:
         raise ValueError("Artifact provenance does not match the requested commit")
-    if any(proof.get(key) is not True for key in ("passed", "full_suite", "clean")):
+    required = ("passed", "full_suite", "clean", "toolchain_pinned")
+    if any(proof.get(key) is not True for key in required):
         raise ValueError(
-            "Only a complete successful verification of a clean source is publishable"
+            "Only a complete successful verification of a clean source "
+            "with the pinned toolchain is publishable"
         )
     version = valid_version(proof["version"])
     expected = {

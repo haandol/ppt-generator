@@ -34,6 +34,7 @@ from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
     is_decorative,
+    textbox_has_text,
 )
 
 CLUSTER_THRESHOLD_PX = 16.0
@@ -54,7 +55,7 @@ def _candidates(
     for i, tb in enumerate(spec.textboxes):
         # 빈 텍스트박스는 정렬 대상 아님 (clean_slide_spec 로 제거되지만
         # raw lint 에서는 남아있을 수 있음).
-        has_text = any(run.text.strip() for para in tb.paragraphs for run in para.runs)
+        has_text = textbox_has_text(tb)
         if not has_text:
             continue
         out.append(

@@ -15,6 +15,8 @@ flowchart LR
 
 개발 검증용 Python·uv 버전은 `.python-version`과 `.uv-version`, 테스트·빌드
 의존성은 `uv.lock`으로 고정한다. 런타임 패키지의 지원 범위와 검증용 버전은 구분한다.
+CI는 고정한 uv와 다르면 즉시 실패한다. 로컬은 경고 후 같은 검사를 계속하지만,
+그 결과물은 `toolchain_pinned`가 거짓으로 기록되어 게시 대상이 되지 않는다.
 
 ```bash
 python3 scripts/verify.py
@@ -24,9 +26,9 @@ python3 scripts/verify.py --workers 2
 기본은 직렬 실행이며, 환경에서 이점이 있을 때 worker 수를 명시해 병렬 실행한다.
 포맷 검사 → 린트 → 전체 테스트 → sdist·wheel 빌드 → wheel 소스 대조와
 패키지 smoke 검증 순서이며, 실패하면 다음 단계로 진행하지 않는다. 소스 배포본은
-명시한 경로만 포함한다. 검사한 파일만 복제한 임시 소스에서 빌드하고, 기록한 소스
-목록에 없는 파일이 배포본에 섞이면 거부한다. 검증 중 소스가
-바뀌면 성공 기록을 만들지 않는다. 검증은 포맷이나 버전을 자동 수정하지 않는다.
+`pyproject.toml`의 sdist `only-include` 경로만 포함한다. 검사한 파일만 복제한 임시
+소스에서 빌드하고, 기록한 소스 목록에 없는 파일이 섞이거나 그 경로의 파일이 빠지면
+거부한다. 검증 중 소스가 바뀌면 성공 기록을 만들지 않는다. 검증은 포맷이나 버전을 자동 수정하지 않는다.
 
 결과는 새 `output/verification-*`에 저장된다. `result.json`에는 단계별 명령·시간·종료
 코드·로그 위치가, `tests.xml`에는 테스트 결과가 남는다. 성공한 `dist/`에는 배포본
@@ -38,12 +40,12 @@ python3 scripts/verify.py --workers 2
 
 ## 버전 준비와 리뷰
 
-현재 버전이 0.8.1이면 기본 패치 목표는 0.8.2다. 정확한 목표를 한 번 정해 전달한다.
+기본 목표는 현재 버전의 다음 패치다. 정확한 목표를 한 번 정해 전달한다.
 실패 뒤 재실행해도 버전을 다시 증가시키지 않는다. 마이너·메이저 변경은 사용자가
 명시한 경우에만 선택한다.
 
 ```bash
-python3 scripts/release.py prepare 0.8.2
+python3 scripts/release.py prepare <X.Y.Z>
 python3 scripts/verify.py
 ```
 

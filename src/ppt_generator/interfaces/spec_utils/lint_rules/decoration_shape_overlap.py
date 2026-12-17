@@ -28,29 +28,11 @@ from ppt_generator.interfaces.schemas import PptxShape, PptxSlideSpec
 from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
+    element_bounds,
+    intersection_area,
     is_decorative,
+    rect_area,
 )
-
-
-def _bounds(shape: PptxShape) -> tuple[float, float, float, float]:
-    return (
-        shape.left_px,
-        shape.top_px,
-        shape.left_px + abs(shape.width_px),
-        shape.top_px + abs(shape.height_px),
-    )
-
-
-def _rect_area(b: tuple[float, float, float, float]) -> float:
-    return max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1])
-
-
-def _intersection_area(
-    a: tuple[float, float, float, float], b: tuple[float, float, float, float]
-) -> float:
-    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
-    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
-    return ix * iy
 
 
 def _shape_chars(shape: PptxShape) -> int:
@@ -125,19 +107,19 @@ def check_decoration_shape_overlap(
     decorations: list[tuple[int, PptxShape, tuple[float, float, float, float]]] = []
     for i, s in enumerate(spec.shapes):
         if _is_decoration_candidate(s):
-            decorations.append((i, s, _bounds(s)))
+            decorations.append((i, s, element_bounds(s)))
     if not decorations:
         return
 
     for deco_idx, deco_shape, deco_b in decorations:
-        deco_area = _rect_area(deco_b)
+        deco_area = rect_area(deco_b)
         if deco_area <= 0:
             continue
         for card_idx, card_shape in enumerate(spec.shapes):
             if not _is_card_candidate(card_shape, deco_idx, card_idx):
                 continue
-            card_b = _bounds(card_shape)
-            inter = _intersection_area(deco_b, card_b)
+            card_b = element_bounds(card_shape)
+            inter = intersection_area(deco_b, card_b)
             if inter <= 0:
                 continue
             if _is_centered_overlay(deco_b, card_b):

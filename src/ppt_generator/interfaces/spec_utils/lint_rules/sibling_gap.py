@@ -14,16 +14,11 @@ from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
     is_decorative,
+    shape_has_text,
 )
 
 _MIN_GAP_PX = 8.0  # 형제 shape 사이 최소 간격 (시각적 분리 필요)
 _LINE_THIN_PX = 3.0  # 이 두께 이하의 line 은 "공간을 만들지 못하는" 장식으로 간주
-
-
-def _has_text(shape: PptxShape) -> bool:
-    if shape.text and shape.text.strip():
-        return True
-    return any(run.text.strip() for para in shape.paragraphs for run in para.runs)
 
 
 def _is_thin_line(shape: PptxShape) -> bool:
@@ -47,7 +42,7 @@ def check_sibling_gap(spec: PptxSlideSpec, result: SlideLintResult) -> None:
             continue
         if _is_thin_line(shape):
             continue
-        if not _has_text(shape) and shape.shape_type not in {
+        if not shape_has_text(shape) and shape.shape_type not in {
             "rounded_rectangle",
             "rectangle",
         }:

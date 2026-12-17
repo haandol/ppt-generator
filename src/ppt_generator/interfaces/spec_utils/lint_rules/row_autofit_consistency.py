@@ -23,6 +23,7 @@ from ppt_generator.interfaces.spec_utils.lint_types import (
     LintViolation,
     SlideLintResult,
     is_decorative,
+    shape_has_text,
 )
 
 _ROW_TOL_PX = 2.0
@@ -42,10 +43,7 @@ def check_row_autofit_consistency(spec: PptxSlideSpec, result: SlideLintResult) 
         if is_decorative(shape):
             continue
         # 텍스트가 없는 도형(순수 배경/strip)은 제외
-        has_text = bool(shape.text and shape.text.strip()) or any(
-            run.text.strip() for para in shape.paragraphs for run in para.runs
-        )
-        if not has_text:
+        if not shape_has_text(shape):
             continue
         rows[_row_key(shape)].append((idx, shape))
 

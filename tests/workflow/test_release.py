@@ -31,6 +31,7 @@ def artifacts(tmp_path: Path) -> Path:
         },
         python_version="3.13.5",
         uv_version="0.9.2",
+        toolchain_pinned=True,
         lock_sha256="c" * 64,
     )
     return directory
@@ -176,7 +177,8 @@ def test_matching_partial_draft_resumes_without_overwriting_assets(
 
 
 @pytest.mark.parametrize(
-    "problem", ["hash", "path", "incomplete", "dirty", "commit", "checksums"]
+    "problem",
+    ["hash", "path", "incomplete", "dirty", "unpinned", "commit", "checksums"],
 )
 def test_unverified_artifacts_are_rejected(artifacts: Path, problem: str) -> None:
     path = artifacts / "provenance.json"
@@ -189,6 +191,8 @@ def test_unverified_artifacts_are_rejected(artifacts: Path, problem: str) -> Non
         proof["full_suite"] = False
     elif problem == "dirty":
         proof["clean"] = False
+    elif problem == "unpinned":
+        proof["toolchain_pinned"] = False
     elif problem == "commit":
         proof["commit"] = "b" * 40
     else:
