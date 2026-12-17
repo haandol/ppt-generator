@@ -14,6 +14,7 @@ LLM 출력은 `interfaces/output_models/`의 도메인별 Pydantic `BaseModel`�
 | `ExportPptxResponse`                            | PPTX 내보내기 출력 (pptx_path)                                                 |
 | `PptxTextRun` / `PptxParagraph` / `PptxTextBox` | PPTX 텍스트 요소                                                               |
 | `PptxShape` / `PptxSlideSpec`                   | PPTX 도형/슬라이드 스펙 (speaker_notes 포함). PptxShape는 rectangle/rounded_rectangle/ellipse는 `add_shape()`, line은 `add_connector()`로 렌더링. line shape는 `end_arrow`, `start_arrow`, `dash_style` 속성 지원 |
+| `PptxAnimation` / `PptxTransition`              | 요소 등장 애니메이션(effect, step, direction, duration_ms, delay_ms)과 슬라이드 전환. 텍스트박스·도형·이미지의 `animation`, 슬라이드의 `transition` |
 | `DesignSpec`                                    | 프레젠테이션 전체 디자인 스펙 (PptxSlideSpec 리스트)                           |
 | `ProjectMetadata`                               | 프로젝트 메타데이터 (topic, num_slides, steps_completed)                       |
 

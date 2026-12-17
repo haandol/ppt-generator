@@ -74,13 +74,17 @@ class TestGenerateFromDesignSpec:
         assert 'src="slides/slide_02.html"' in response.container_html
         assert 'src="slides/slide_03.html"' in response.container_html
 
-    def test_container_html_has_slide_numbers(self, service):
+    def test_container_html_is_paged_viewer_with_position_counter(self, service):
+        """slides/0004: 스크롤 목록 대신 한 장씩 보는 뷰어가 현재 위치를 표시한다."""
         spec = _make_design_spec(3)
         response = service.generate_from_design_spec(spec)
 
-        assert "1 / 3" in response.container_html
-        assert "2 / 3" in response.container_html
-        assert "3 / 3" in response.container_html
+        html = response.container_html
+        for index in (1, 2, 3):
+            assert f'data-index="{index}"' in html
+            assert f'src="slides/slide_{index:02d}.html#build"' in html
+        assert 'id="counter"' in html
+        assert "' / ' + slides.length" in html
 
     def test_raises_on_empty_slides(self, service):
         spec = DesignSpec(slides=[])

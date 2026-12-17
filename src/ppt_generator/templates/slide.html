@@ -33,9 +33,106 @@
         img {
             display: block;
         }
+        .ppt-anim {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 1280px;
+            height: 720px;
+            pointer-events: none;
+        }
+        .ppt-anim > * {
+            pointer-events: auto;
+        }
+        .ppt-anim.ppt-hidden {
+            visibility: hidden;
+        }
     </style>
 </head>
 <body>
 {slide_content}
+<script>
+/* slides/0004: 발표 뷰어가 #build 로 열 때만 단계 재생. 단독·캡처는 최종 상태. */
+(function () {
+    if (location.hash !== '#build') return;
+    var items = Array.prototype.slice.call(document.querySelectorAll('.ppt-anim'));
+    var steps = [];
+    items.forEach(function (el) {
+        var step = parseInt(el.getAttribute('data-anim-step'), 10);
+        if (steps.indexOf(step) < 0) steps.push(step);
+    });
+    steps.sort(function (a, b) { return a - b; });
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function num(el, name) { return parseFloat(el.getAttribute(name)) || 0; }
+
+    function keyframes(el) {
+        var effect = el.getAttribute('data-anim-effect');
+        var dir = el.getAttribute('data-anim-direction');
+        var box = (el.getAttribute('data-anim-box') || '0,0,0,0').split(',').map(parseFloat);
+        var l = box[0], t = box[1], w = box[2], h = box[3], pad = 12;
+        if (effect === 'fade') return [{ opacity: 0 }, { opacity: 1 }];
+        if (effect === 'zoom') {
+            el.style.transformOrigin = (l + w / 2) + 'px ' + (t + h / 2) + 'px';
+            return [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(1)' }];
+        }
+        if (effect === 'fly_in') {
+            var from = { left: 'translate(' + (-(l + w)) + 'px,0)', right: 'translate(' + (1280 - l) + 'px,0)',
+                         top: 'translate(0,' + (-(t + h)) + 'px)', bottom: 'translate(0,' + (720 - t) + 'px)' }[dir];
+            return [{ transform: from }, { transform: 'translate(0,0)' }];
+        }
+        if (effect === 'wipe') {
+            var top = t - pad, left = l - pad, right = 1280 - (l + w + pad), bottom = 720 - (t + h + pad);
+            var start = { left: [top, 1280 - left, bottom, left], right: [top, right, bottom, l + w + pad],
+                          top: [top, right, 720 - top, left], bottom: [t + h + pad, right, bottom, left] }[dir];
+            var inset = function (v) { return 'inset(' + v.map(function (x) { return x + 'px'; }).join(' ') + ')'; };
+            return [{ clipPath: inset(start) }, { clipPath: inset([top, right, bottom, left]) }];
+        }
+        return [{ opacity: 0 }, { opacity: 1 }];
+    }
+
+    function show(el, animate) {
+        if (el.getAnimations) el.getAnimations().forEach(function (a) { a.cancel(); });
+        el.classList.remove('ppt-hidden');
+        if (!animate || !el.animate) return;
+        var appear = reduce || el.getAttribute('data-anim-effect') === 'appear';
+        el.animate(appear ? [{ opacity: 0 }, { opacity: 1 }] : keyframes(el), {
+            duration: appear ? 1 : num(el, 'data-anim-duration'),
+            delay: num(el, 'data-anim-delay'),
+            easing: 'ease-out',
+            fill: 'backwards'
+        });
+    }
+
+    function hide(el) {
+        if (el.getAnimations) el.getAnimations().forEach(function (a) { a.cancel(); });
+        el.classList.add('ppt-hidden');
+    }
+
+    function setStep(count, animate) {
+        items.forEach(function (el) {
+            var order = steps.indexOf(parseInt(el.getAttribute('data-anim-step'), 10)) + 1;
+            if (order <= count) show(el, animate && order === count);
+            else hide(el);
+        });
+    }
+
+    setStep(0, false);
+    window.addEventListener('message', function (event) {
+        if (event.source !== window.parent) return;
+        var data = event.data || {};
+        if (data.type === 'ppt-step') setStep(Math.max(0, Math.min(steps.length, data.step | 0)), !!data.animate);
+    });
+    document.addEventListener('keydown', function (event) {
+        window.parent.postMessage({ type: 'ppt-key', key: event.key }, '*');
+        event.preventDefault();
+    });
+    document.addEventListener('click', function (event) {
+        if (event.target.closest && event.target.closest('a')) return;
+        window.parent.postMessage({ type: 'ppt-click' }, '*');
+    });
+    window.parent.postMessage({ type: 'ppt-ready' }, '*');
+})();
+</script>
 </body>
 </html>

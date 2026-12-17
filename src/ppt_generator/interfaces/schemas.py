@@ -103,6 +103,26 @@ class PptxParagraph:
 
 
 @dataclass(frozen=True)
+class PptxAnimation:
+    """요소 등장 애니메이션 (slides/0004). step 은 슬라이드 내 클릭 순서."""
+
+    effect: str  # "appear" | "fade" | "fly_in" | "wipe" | "zoom"
+    step: int  # 1..20, 같은 step 은 같은 클릭
+    direction: str | None = None  # fly_in/wipe 전용: "left"|"right"|"top"|"bottom"
+    duration_ms: int = 500
+    delay_ms: int = 0
+
+
+@dataclass(frozen=True)
+class PptxTransition:
+    """슬라이드 진입 전환 (slides/0004)."""
+
+    effect: str = "none"  # "none" | "fade" | "push"
+    direction: str | None = None  # push 전용
+    duration_ms: int = 400
+
+
+@dataclass(frozen=True)
 class PptxTextBox:
     """Textbox: position/size and list of paragraphs."""
 
@@ -132,6 +152,7 @@ class PptxTextBox:
     component_id: str | None = (
         None  # DesignDoc.sections[].components[].id 참조. 의미 단위 부분 수정 시 사용
     )
+    animation: PptxAnimation | None = None
 
 
 @dataclass(frozen=True)
@@ -209,6 +230,7 @@ class PptxShape:
     # 회전 커넥터(예: rot=270 인 elbow/freeform)를 무시하면 세로선이 캔버스 밖으로
     # 나가 사라지거나 방향이 어긋난다.
     rotation: float = 0.0
+    animation: PptxAnimation | None = None
 
 
 @dataclass(frozen=True)
@@ -225,6 +247,7 @@ class PptxImage:
     corner_radius_px: float | None = None  # 둥근 모서리 반경
     z_index: int | None = None  # rendering order (lower = behind, higher = front)
     grid_cell: str | None = None  # GridPlan cell id this element belongs to
+    animation: PptxAnimation | None = None
 
 
 @dataclass(frozen=True)
@@ -324,6 +347,7 @@ class PptxSlideSpec:
     slide_type: str = "content"
     grid_plan: GridPlan | None = None
     design_doc: DesignDoc | None = None
+    transition: PptxTransition | None = None
 
 
 # --- Design spec schema ---

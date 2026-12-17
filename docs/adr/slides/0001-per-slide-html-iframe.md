@@ -6,6 +6,8 @@ Date: 2026-02-13
 
 Accepted (2026-02-13)
 
+> 컨테이너의 스크롤 목록 표시는 [slides/0004](./0004-slide-animation-and-paged-viewer.md)가 페이지 단위 뷰어로 개정했다. 슬라이드별 파일과 iframe 구조는 유지된다.
+
 ## Context
 
 디자인 스펙은 [modify/0001](../modify/0001-file-based-communication-and-per-slide-crud.md) 에서 `design_spec/slide_NN.json` 으로 슬라이드별 파일 분리가 완료되었다. 그러나 HTML 슬라이드는 여전히 단일 `slides.html` 파일에 모든 슬라이드가 포함되어 있다.

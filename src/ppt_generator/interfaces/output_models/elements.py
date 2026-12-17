@@ -4,14 +4,101 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from ppt_generator.interfaces.animation import (
+    ANIMATION_DEFAULT_DURATION_MS,
+    ANIMATION_DELAY_MAX_MS,
+    ANIMATION_DELAY_MIN_MS,
+    ANIMATION_DURATION_MAX_MS,
+    ANIMATION_DURATION_MIN_MS,
+    ANIMATION_STEP_MAX,
+    ANIMATION_STEP_MIN,
+    TRANSITION_DEFAULT_DURATION_MS,
+    TRANSITION_DURATION_MAX_MS,
+    TRANSITION_DURATION_MIN_MS,
+    validate_animation,
+    validate_transition,
+)
 from ppt_generator.interfaces.schemas import (
+    PptxAnimation,
     PptxParagraph,
     PptxShape,
     PptxTextBox,
     PptxTextRun,
+    PptxTransition,
 )
+
+Direction = Literal["left", "right", "top", "bottom"]
+
+
+class AnimationOutput(BaseModel):
+    """요소 등장 애니메이션 (slides/0004)."""
+
+    effect: Literal["appear", "fade", "fly_in", "wipe", "zoom"]
+    step: int = Field(
+        ge=ANIMATION_STEP_MIN,
+        le=ANIMATION_STEP_MAX,
+        description=(
+            "Click order on this slide. Elements sharing a step appear on the same "
+            "click; elements without animation are visible from the start."
+        ),
+    )
+    direction: Direction | None = Field(
+        default=None,
+        description="Side the element enters from. Only for fly_in and wipe.",
+    )
+    duration_ms: int = Field(
+        default=ANIMATION_DEFAULT_DURATION_MS,
+        ge=ANIMATION_DURATION_MIN_MS,
+        le=ANIMATION_DURATION_MAX_MS,
+    )
+    delay_ms: int = Field(
+        default=0,
+        ge=ANIMATION_DELAY_MIN_MS,
+        le=ANIMATION_DELAY_MAX_MS,
+        description="Delay after the click, for staggering elements in one step.",
+    )
+
+    @model_validator(mode="after")
+    def validate_direction(self) -> "AnimationOutput":
+        validate_animation(
+            self.effect, self.step, self.direction, self.duration_ms, self.delay_ms
+        )
+        return self
+
+    def to_dataclass(self) -> PptxAnimation:
+        return validate_animation(
+            self.effect, self.step, self.direction, self.duration_ms, self.delay_ms
+        )
+
+
+class TransitionOutput(BaseModel):
+    """슬라이드 진입 전환 (slides/0004)."""
+
+    effect: Literal["none", "fade", "push"] = "none"
+    direction: Direction | None = Field(
+        default=None,
+        description="Side the new slide pushes in from. Only for push.",
+    )
+    duration_ms: int = Field(
+        default=TRANSITION_DEFAULT_DURATION_MS,
+        ge=TRANSITION_DURATION_MIN_MS,
+        le=TRANSITION_DURATION_MAX_MS,
+    )
+
+    @model_validator(mode="after")
+    def validate_direction(self) -> "TransitionOutput":
+        validate_transition(self.effect, self.direction, self.duration_ms)
+        return self
+
+    def to_dataclass(self) -> PptxTransition | None:
+        checked = validate_transition(self.effect, self.direction, self.duration_ms)
+        return None if checked.effect == "none" else checked
+
+
+def _animation(output: AnimationOutput | None) -> PptxAnimation | None:
+    return output.to_dataclass() if output is not None else None
 
 
 class TextRunOutput(BaseModel):
@@ -50,6 +137,7 @@ class TextBoxOutput(BaseModel):
     padding_bottom_px: float | None = None
     grid_cell: str | None = None
     component_id: str | None = None  # design_doc.sections[].components[].id 참조
+    animation: AnimationOutput | None = None
 
 
 class ShapeOutput(BaseModel):
@@ -125,6 +213,7 @@ class ShapeOutput(BaseModel):
     autofit_mode: Literal["expand_height", "shrink_text"] = "shrink_text"
     grid_cell: str | None = None
     component_id: str | None = None  # design_doc.sections[].components[].id 참조
+    animation: AnimationOutput | None = None
 
 
 def _convert_paragraphs(paragraphs: list[ParagraphOutput]) -> list[PptxParagraph]:
@@ -167,6 +256,7 @@ def textbox_output_to_dataclass(tb: TextBoxOutput) -> PptxTextBox:
         z_index=getattr(tb, "z_index", None),
         grid_cell=tb.grid_cell,
         component_id=tb.component_id,
+        animation=_animation(tb.animation),
     )
 
 
@@ -201,4 +291,5 @@ def shape_output_to_dataclass(s: ShapeOutput) -> PptxShape:
         z_index=getattr(s, "z_index", None),
         grid_cell=s.grid_cell,
         component_id=s.component_id,
+        animation=_animation(s.animation),
     )

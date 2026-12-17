@@ -16,6 +16,7 @@ from ppt_generator.interfaces.schemas import DesignDoc, PptxSlideSpec
 from .elements import (
     ShapeOutput,
     TextBoxOutput,
+    TransitionOutput,
     shape_output_to_dataclass,
     textbox_output_to_dataclass,
 )
@@ -64,6 +65,7 @@ class _BaseSlideSpecOutput(BaseModel):
     textboxes: list[TextBoxOutput] = Field(default_factory=list)
     shapes: list[ShapeOutput] = Field(default_factory=list)
     overflow: list[OverflowContent] = Field(default_factory=list)
+    transition: TransitionOutput | None = None
 
     @model_validator(mode="after")
     def reject_arrowhead_box_penetration(self) -> "_BaseSlideSpecOutput":
@@ -139,6 +141,9 @@ class _BaseSlideSpecOutput(BaseModel):
             speaker_notes=self.speaker_notes,
             grid_plan=grid_plan,
             design_doc=design_doc,
+            transition=(
+                self.transition.to_dataclass() if self.transition is not None else None
+            ),
         )
 
 

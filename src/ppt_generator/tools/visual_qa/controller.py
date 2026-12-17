@@ -478,7 +478,9 @@ def register_visual_qa_tools(
             raise ValueError("디자인 스펙이 없습니다.")
 
         project_service.renumber_design_spec_image_srcs(project_dir)
-        container_html = SlidesService._build_container_html(slide_count)
+        container_html = SlidesService._build_container_html(
+            slide_count, project_service.load_design_spec(project_dir).slides
+        )
         (project_dir / "slides.html").write_text(container_html, encoding="utf-8")
 
         design_summary = project_service.load_design_summary(project_dir)

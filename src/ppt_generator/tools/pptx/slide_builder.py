@@ -31,6 +31,12 @@ from ppt_generator.interfaces.text_measurement import (
     scaled_line_spacing_pt,
     uses_inherited_tab_stops,
 )
+from ppt_generator.interfaces.animation import safe_animation
+from ppt_generator.tools.pptx.animation_builder import (
+    AnimatedShape,
+    apply_slide_motion,
+    shape_id,
+)
 from ppt_generator.tools.pptx.shape_builders import (
     add_auto_shape_from_spec,
     add_connector_from_spec,
@@ -168,29 +174,42 @@ class SlideBuilder:
     def build_slide_from_spec(self, slide, spec: PptxSlideSpec) -> None:
         """PptxSlideSpec을 python-pptx 슬라이드 요소로 배치."""
         has_z_index = self.has_explicit_z_index(spec)
+        items: list[tuple[int, str, object]] = []
+        for s in spec.shapes:
+            items.append((s.z_index or 0, "shape", s))
+        for img in spec.images:
+            items.append((img.z_index or 0, "image", img))
+        for tb in spec.textboxes:
+            items.append((tb.z_index or 0, "textbox", tb))
         if has_z_index:
-            items: list[tuple[int, str, object]] = []
-            for s in spec.shapes:
-                items.append((s.z_index or 0, "shape", s))
-            for img in spec.images:
-                items.append((img.z_index or 0, "image", img))
-            for tb in spec.textboxes:
-                items.append((tb.z_index or 0, "textbox", tb))
             items.sort(key=lambda x: x[0])
-            for _, kind, obj in items:
-                if kind == "shape":
-                    self._add_shape_from_spec(slide, obj)
-                elif kind == "image":
-                    self._add_image_from_spec(slide, obj)
-                else:
-                    self._add_textbox_from_spec(slide, obj)
-        else:
-            for shape in spec.shapes:
-                self._add_shape_from_spec(slide, shape)
-            for image in spec.images:
-                self._add_image_from_spec(slide, image)
-            for tb in spec.textboxes:
-                self._add_textbox_from_spec(slide, tb)
+
+        sp_tree = slide.shapes._spTree
+        animated: list[AnimatedShape] = []
+        for _, kind, obj in items:
+            before = {shape_id(child) for child in sp_tree}
+            if kind == "shape":
+                self._add_shape_from_spec(slide, obj)
+            elif kind == "image":
+                self._add_image_from_spec(slide, obj)
+            else:
+                self._add_textbox_from_spec(slide, obj)
+            animation = safe_animation(getattr(obj, "animation", None))
+            if animation is None:
+                continue
+            for child in sp_tree:
+                spid = shape_id(child)
+                if spid is None or spid in before:
+                    continue
+                animated.append(
+                    AnimatedShape(
+                        spid=spid,
+                        animation=animation,
+                        is_sp=child.tag == qn("p:sp"),
+                        is_textbox=kind == "textbox",
+                    )
+                )
+        apply_slide_motion(slide, animated, spec.transition)
 
     def _add_image_from_spec(self, slide, image_spec: PptxImage) -> None:
         """PptxImage spec으로 이미지를 슬라이드에 삽입 (contain 방식, 비율 보존)."""

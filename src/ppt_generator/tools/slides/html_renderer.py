@@ -8,8 +8,14 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ppt_generator.interfaces.animation import (
+    animation_steps,
+    safe_animation,
+    safe_transition,
+)
 from ppt_generator.interfaces.schemas import (
     PptxImage,
+    PptxShape,
     PptxSlideSpec,
     PptxTextBox,
 )
@@ -45,6 +51,7 @@ __all__ = [
     "image_to_html",
     "shape_to_html",
     "spec_to_html_section",
+    "slide_build_attrs",
 ]
 
 
@@ -252,6 +259,47 @@ def image_to_html(image: PptxImage, *, image_src: str | None = None) -> str:
     )
 
 
+def _with_animation(html: str, element: PptxTextBox | PptxShape | PptxImage) -> str:
+    """애니메이션 요소를 데이터 속성 래퍼로 감싼다 (slides/0004).
+
+    래퍼는 캔버스 전체를 덮는 투명 레이어라 내부 요소 좌표가 그대로 유지된다.
+    정지 상태에서는 아무 스타일도 바꾸지 않으므로 단독 HTML·캡처는 최종 상태다.
+    """
+    animation = safe_animation(getattr(element, "animation", None))
+    if animation is None:
+        return html
+    left = min(element.left_px, element.left_px + element.width_px)
+    top = min(element.top_px, element.top_px + element.height_px)
+    box = ",".join(
+        css_number(safe_number(value))
+        for value in (left, top, abs(element.width_px), abs(element.height_px))
+    )
+    direction = (
+        f' data-anim-direction="{animation.direction}"' if animation.direction else ""
+    )
+    return (
+        f'<div class="ppt-anim" data-anim-effect="{animation.effect}"'
+        f' data-anim-step="{animation.step}"{direction}'
+        f' data-anim-duration="{animation.duration_ms}"'
+        f' data-anim-delay="{animation.delay_ms}" data-anim-box="{box}">'
+        f"{html}</div>"
+    )
+
+
+def slide_build_attrs(spec: PptxSlideSpec) -> str:
+    """컨테이너가 쓰는 슬라이드별 클릭 수·전환 데이터 속성."""
+    attrs = f' data-steps="{len(animation_steps(spec))}"'
+    transition = safe_transition(spec.transition)
+    if transition is not None:
+        attrs += (
+            f' data-transition="{transition.effect}"'
+            f' data-transition-duration="{transition.duration_ms}"'
+        )
+        if transition.direction:
+            attrs += f' data-transition-direction="{transition.direction}"'
+    return attrs
+
+
 def spec_to_html_section(
     slide_index: int,
     spec: PptxSlideSpec,
@@ -285,7 +333,8 @@ def spec_to_html_section(
     parts: list[str] = []
     safe_slide_index = css_number(slide_index)
     parts.append(
-        f'<section id="slide-{safe_slide_index}"{notes_attr}>'
+        f'<section id="slide-{safe_slide_index}"{notes_attr}'
+        f"{slide_build_attrs(spec)}>"
         f'<div style="position:absolute;top:0;left:0;right:0;bottom:0;'
         f'background-color:{bg};{bg_image_css}overflow:hidden;">'
     )
@@ -302,26 +351,28 @@ def spec_to_html_section(
         render_items: list[tuple[float, str]] = []
         for shape in spec.shapes:
             z = safe_number(shape.z_index)
-            render_items.append((z, shape_to_html(shape)))
+            render_items.append((z, _with_animation(shape_to_html(shape), shape)))
         for i, image in enumerate(spec.images):
             src = srcs[i] if i < len(srcs) else None
             z = safe_number(image.z_index)
-            render_items.append((z, image_to_html(image, image_src=src)))
+            render_items.append(
+                (z, _with_animation(image_to_html(image, image_src=src), image))
+            )
         for tb in spec.textboxes:
             z = safe_number(tb.z_index)
-            render_items.append((z, textbox_to_html(tb)))
+            render_items.append((z, _with_animation(textbox_to_html(tb), tb)))
         render_items.sort(key=lambda x: x[0])
         for _, html in render_items:
             parts.append(html)
     else:
         # z_index 미설정: 기존 순서 (shapes → images → textboxes)
         for shape in spec.shapes:
-            parts.append(shape_to_html(shape))
+            parts.append(_with_animation(shape_to_html(shape), shape))
         for i, image in enumerate(spec.images):
             src = srcs[i] if i < len(srcs) else None
-            parts.append(image_to_html(image, image_src=src))
+            parts.append(_with_animation(image_to_html(image, image_src=src), image))
         for tb in spec.textboxes:
-            parts.append(textbox_to_html(tb))
+            parts.append(_with_animation(textbox_to_html(tb), tb))
 
     parts.append("</div></section>")
     return "\n".join(parts)

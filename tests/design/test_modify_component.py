@@ -904,3 +904,57 @@ class TestAmbiguousComponentId:
         )
         with pytest.raises(ValueError, match="ambiguous"):
             _find_element_by_component_id(spec, "dup")
+
+
+# ---------------------------------------------------------------------------
+# slides/0004: 부분 수정은 기존 애니메이션을 보존하고, 지정 시에만 교체한다
+# ---------------------------------------------------------------------------
+
+
+class TestModifyComponentAnimation:
+    def test_existing_animation_kept_when_output_has_none(self) -> None:
+        from dataclasses import replace as _r
+
+        from ppt_generator.interfaces.schemas import PptxAnimation
+
+        spec = _full_content_slide()
+        animation = PptxAnimation(effect="fade", step=2, duration_ms=700)
+        spec = _r(spec, shapes=[_r(spec.shapes[0], animation=animation)])
+
+        new_spec = _ingest(
+            spec,
+            "right.box",
+            ComponentModifyOutput(
+                element_kind="shape", shape=_shape_output_red(), bbox_changed=False
+            ),
+        )
+        assert new_spec.shapes[0].fill_color == "#EF4444"
+        assert new_spec.shapes[0].animation == animation
+
+    def test_animation_replaced_when_output_sets_one(self) -> None:
+        from dataclasses import replace as _r
+
+        from ppt_generator.interfaces.llm_output_models import AnimationOutput
+        from ppt_generator.interfaces.schemas import PptxAnimation
+
+        spec = _full_content_slide()
+        spec = _r(
+            spec,
+            textboxes=[
+                _r(spec.textboxes[0], animation=PptxAnimation(effect="fade", step=1)),
+                spec.textboxes[1],
+            ],
+        )
+        output = _textbox_output_renamed().model_copy(
+            update={"animation": AnimationOutput(effect="wipe", step=3)}
+        )
+        new_spec = _ingest(
+            spec,
+            "left.title",
+            ComponentModifyOutput(
+                element_kind="textbox", textbox=output, bbox_changed=False
+            ),
+        )
+        assert new_spec.textboxes[0].animation == PptxAnimation(
+            effect="wipe", step=3, direction="left"
+        )

@@ -60,3 +60,22 @@ policy. Preserve the prepared policy and any explicit background choice.
 - Examples illustrate valid data and one possible treatment. Their wording, palette,
   coordinates, element counts and arrangement are not templates to copy.
 </rendering_guidance>
+
+<on_screen_copy>
+Write visible text for quick, unambiguous reading. Never state anything the supplied
+content does not support. Within that limit, prefer the simplest wording that cannot be
+misread: a title that states the slide's message, short phrases and plain words in the
+body, and no filler modifiers, repetition or side explanations. Keep numbers, units,
+conditions and limits whose removal would change the meaning. The speaker script carries
+the detailed explanation.
+</on_screen_copy>
+
+<animation_guidance>
+Optional `animation` on textboxes/shapes and `transition` on the slide stage a reveal so
+the audience is not overwhelmed by everything at once. Use them when order carries meaning:
+reveal a data or request flow along its path, or split a dense slide into the order it is
+explained. Keep the slide's context (title, key message) visible from the start. Give one
+visual unit the same step — a card and its text, or a node and the arrow leading into it.
+Leave simple, glanceable slides static and do not animate for decoration. Prefer restrained
+effects (appear, fade, wipe) and a consistent transition across the deck.
+</animation_guidance>

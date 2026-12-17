@@ -2,27 +2,12 @@
 
 이 서버는 **LLM 을 직접 호출하지 않습니다.** 각 생성 단계는 `prepare_*`(프롬프트 + 출력 스키마 반환)와 `ingest_*`(검증 + 후처리 + 저장)로 분리되어 있으며, 그 사이의 **토큰 생성만 클라이언트(Claude Code 등)가 수행**합니다. 서버는 프롬프트·출력 스키마·결정론적 후처리(Pydantic 검증, 계층 정합화, lint, HTML/PPTX 렌더)를 소유하는 **결정론적 서버**입니다. 설계 배경은 [offload/0001](../adr/offload/0001-client-llm-offload-plugin.md)을 참조하세요.
 
-## 주요 기능
-
-- **아웃라인 생성** — 주제와 슬라이드 수 입력 → 서버가 프롬프트+스키마를 반환하고, 클라이언트가 구조화된 아웃라인 JSON 을 생성
-- **DESIGN.md 초안** — 덱 전체의 디자인 의도(theme + tone + anti_slop + page_requests)를 한 번 생성하여 모든 슬라이드가 하나의 테마·서사를 공유
-- **디자인 스펙 생성** — 슬라이드별 정밀한 레이아웃을 PptxSlideSpec JSON 으로 설계 (슬라이드 단위 stateless, 클라이언트가 병렬화)
-- **발표 대본 작성** — 전용 스킬이 실제 덱에서 대본 작성, 서버가 노트만 검증·저장하고 같은 노트로 Markdown 내보내기
-- **슬라이드별 수정** — 개별 슬라이드의 디자인 스펙을 추가/수정/삭제 (전체 재생성 불필요), 단일 컴포넌트 부분 수정
-- **Visual QA** — Playwright 또는 클라이언트 PNG + 비전 분석·최소 patch로 시각적 결함 자동 감지 및 수정
-- **HTML 미리보기** — 디자인 스펙에서 결정론적으로 HTML 변환
-- **PPTX 내보내기** — 디자인 스펙에서 편집 가능한 PPTX 로 결정론적 변환
-- **PPTX 임포트** — 기존 PPTX 파일을 디자인 스펙으로 역변환하여 편집·미리보기 (LLM 호출 없이 결정론적 파싱)
-- **프로젝트 관리** — `project_id` 기반으로 중간 결과물 저장/로드, 중간 단계부터 재개 가능
-
 ## prepare / ingest 핸드셰이크
 
 생성이 필요한 각 도구는 두 개로 쪼개집니다.
 
 - **`prepare_*`** — 서버가 system prompt + user prompt 를, 출력 스키마(`response_schema`)와 함께 반환합니다. LLM 호출 없음(프로젝트 시드 고정 등 결정론적 준비는 허용). 디자인 슬라이드의 경우 `thinking_budget` 을 **힌트**로 함께 반환하지만, 실제 thinking 사용 여부·크기는 클라이언트가 결정합니다.
-- **`ingest_*`** — 클라이언트가 스키마대로 생성해 돌려준 JSON 을 받아, 검증·후처리·저장·렌더·lint 를 수행합니다. LLM 호출 없음.
-
-프롬프트 텍스트와 스키마는 서버 안에 그대로 남으므로 프롬프트 엔지니어링의 소유권이 서버에 유지됩니다. 클라이언트는 "무엇을 어떤 형식으로 생성할지"를 서버에서 받아 그대로 따릅니다.
+- **`ingest_*`** — 클라이언트가 스키마대로 생성해 돌려준 JSON 을 받아, 검증·후처리·저장·렌더·lint 를 수행합니다.
 
 ```mermaid
 sequenceDiagram
@@ -57,34 +42,7 @@ flowchart LR
     I["기존 PPTX\n파일"] -->|"import_pptx"| F
 ```
 
-## 사용 워크플로우
-
-```mermaid
-flowchart TD
-    A["사용자 입력\n(주제 + 슬라이드 수)"] --> B["1. prepare_outline → 생성 → ingest_outline\n아웃라인 JSON"]
-    B --> D["2. prepare_design_doc_draft → 생성 → ingest_design_doc_draft\nDESIGN.md 초안 (1회, skip 가능)"]
-    D --> E["3. 슬라이드별 (클라이언트 병렬)\nprepare_design_slide → 생성 → ingest_design_slide"]
-    E --> F["finalize_design_spec (1회)"]
-    F --> SS["ppt-speaker-script\n대본 작성·검토·저장"]
-    SS --> DR["prepare_deck_review → 생성 → ingest_deck_review"]
-    DR --> G{"검토"}
-    G -->|"add/update"| H["prepare_slide_edit → 생성 → ingest_slide_edit"]
-    H --> G
-    G -->|"단일 컴포넌트"| M["prepare_modify_component → 생성 → ingest_modify_component"]
-    M --> G
-    G -->|"이동/삭제"| O["move_slide / delete_slide\n(순수 파일 연산)"]
-    O --> G
-    G -->|"리뷰"| R["prepare_review → 생성 → ingest_review\n(리포트 전용)"]
-    R --> G
-    G -->|"Visual QA"| V["capture_slides →\nprepare/ingest_visual_qa_analysis →\nprepare/ingest_visual_qa_fix →\nfinalize_visual_qa"]
-    V --> G
-    G -->|"완료"| I["4. 내보내기"]
-    I --> J["export_html\nHTML 미리보기"]
-    I --> K["export_pptx\n편집 가능한 .pptx"]
-    I --> SM["export_speaker_script\n현재 순서의 Markdown 대본"]
-
-    L["기존 PPTX 파일"] -->|"import_pptx"| G
-```
+편집·리뷰·Visual QA 도구는 `finalize_design_spec` 이후 어느 시점에서든 반복 호출할 수 있습니다.
 
 - 모든 도구는 `project_id`를 자동 생성하여 `~/.ppt-generator/<UUID>/`에 결과물을 저장합니다
 - `load_*` 도구에 `project_id`를 전달하면 중간 단계부터 재개할 수 있습니다
@@ -147,10 +105,6 @@ Controller-Service 패턴 + 의존성 주입(DI)을 사용합니다:
         └→ PPTX (SlideBuilder 직접 사용, 편집 가능한 포맷으로 변환)
 ```
 
-> **디자인 스펙 기반 파이프라인**: 디자인 스펙(PptxSlideSpec JSON)을 중간 표현으로 사용하여
-> HTML 과 PPTX 를 각각 결정론적으로 생성합니다. 토큰 생성은 클라이언트가 담당하며,
-> 서버의 HTML/PPTX 변환·검증·lint 는 모두 결정론적입니다.
-
 **핵심 원칙:**
 
 - **파일 기반 통신**: 모든 도구는 결과를 파일로 저장하고 파일 경로를 반환합니다. `project_id`만으로 도구를 체이닝할 수 있어 인라인 JSON 전달이 불필요하며, MCP 클라이언트의 컨텍스트 윈도우 토큰 사용을 최적화합니다.
@@ -173,16 +127,16 @@ Controller-Service 패턴 + 의존성 주입(DI)을 사용합니다:
 | `prepare_review` | `ingest_review` | 슬라이드 디자인 규칙 리뷰 프롬프트 반환 → 이슈 리포트 (리포트 전용, 자동 재생성 없음) |
 | `prepare_deck_review` | `ingest_deck_review` | 덱 전체의 근거·가정·중복·용어·서사 검토 → 수정 범위 리포트 (리포트 전용) |
 
-- **finalize_design_spec** — 모든 슬라이드 ingest 완료 후 1회 호출. `slides.html` 조립 + 덱 전체 lint 실행 (LLM 없음).
+- **finalize_design_spec** — 모든 슬라이드 ingest 완료 후 1회 호출. `slides.html` 조립 + 덱 전체 lint 실행.
 - **ingest_backfill** — imported 슬라이드의 `prepare_modify_component` 가 `stage="backfill"` 을 반환한 경우 design_doc 트리를 backfill 하여 `available_components` 반환. 이후 유효한 component_id 로 `prepare_modify_component` 재호출.
 
-### 파일 연산 도구 (LLM 불필요)
+### 파일 연산·내보내기 도구
 
 | 도구 | 설명 |
 | ---- | ---- |
-| `move_slide` | 슬라이드 위치 이동 (1-based). 관련 파일 원자적 재정렬 — LLM 없음 |
-| `delete_slide` | 슬라이드 삭제 + 재인덱싱 — LLM 없음 |
-| `export_html` | 디자인 스펙 → HTML 슬라이드 내보내기 (결정론적) |
+| `move_slide` | 슬라이드 위치 이동 (1-based). 관련 파일 원자적 재정렬 |
+| `delete_slide` | 슬라이드 삭제 + 재인덱싱 |
+| `export_html` | 디자인 스펙 → 슬라이드별 HTML + 페이지 단위 발표 뷰어 `slides.html` (결정론적) |
 | `export_pptx` | 디자인 스펙 → 편집 가능한 PPTX 내보내기 (결정론적) |
 | `export_speaker_script` | 현재 디자인 스펙 노트 → 순서·제목·줄바꿈을 보존한 Markdown 대본 |
 | `import_pptx` | 기존 PPTX 파일 → 디자인 스펙 역변환 (결정론적 파싱, HTML 미리보기 자동 생성) |
@@ -200,10 +154,10 @@ Controller-Service 패턴 + 의존성 주입(DI)을 사용합니다:
 
 | 도구 | 역할 |
 | ---- | ---- |
-| `capture_slides` | Playwright 로 슬라이드 스크린샷 캡처(1280×720, iteration 별 버전 관리). LLM 없음 |
+| `capture_slides` | Playwright 로 슬라이드 스크린샷 캡처(1280×720, iteration 별 버전 관리). |
 | `prepare_visual_qa_analysis` / `ingest_visual_qa_analysis` | 프롬프트·`images`·`prepared_context` 반환 → 같은 토큰과 분석 JSON을 수신해 입력 변경 검증, 이슈 리포트 (수정 미적용) |
 | `prepare_visual_qa_fix` / `ingest_visual_qa_fix` | 수정 프롬프트 반환 → 검증된 이슈 범위의 최소 replace patch 적용·저장·HTML 재렌더 |
-| `finalize_visual_qa` | 모든 수정 iteration 후 1회 호출. 덱 컨테이너 HTML + 전체 export 재구성. LLM 없음 |
+| `finalize_visual_qa` | 모든 수정 iteration 후 1회 호출. 덱 컨테이너 HTML + 전체 export 재구성. |
 
 **감지 이슈 타입**: `word_break` · `text_truncation` · `overlap` · `overflow` · `contrast` · `misalignment` · `wrong_vertical_alignment` · `inconsistent_font_size` · `inconsistent_spacing` · `arrow_disconnected`
 
@@ -220,9 +174,18 @@ Controller-Service 패턴 + 의존성 주입(DI)을 사용합니다:
 | `load_outline` | 저장된 아웃라인 JSON 로드 |
 | `load_design_spec` | 저장된 디자인 스펙 로드 |
 
+## 애니메이션과 발표 뷰어
+
+요소(텍스트박스·도형·이미지)의 선택 필드 `animation`(effect·step·direction·duration·delay)과
+슬라이드의 `transition`은 HTML과 PPTX가 공유하는 렌더 의미다. 같은 step은 같은 클릭이다.
+PPTX에는 네이티브 타이밍·전환으로 기록한다. `slides.html`은 한 장씩 보여주는 뷰어로,
+`→`/`Space`/클릭으로 진행하고 `O`로 개요, `F`로 전체 화면을 연다. 슬라이드 HTML을 단독으로
+열거나 캡처하면 최종 상태이므로 Visual QA와 lint는 영향을 받지 않는다.
+상세 설계: [slides/0004](../adr/slides/0004-slide-animation-and-paged-viewer.md)
+
 ## PPTX 임포트
 
-`import_pptx` 는 기존 PPTX 파일을 python-pptx 오브젝트 모델 기반으로 결정론적 파싱하여 DesignSpec 으로 변환합니다. LLM 호출 없이 순수 파싱 로직으로 동작하므로 추가 비용이 없습니다.
+`import_pptx` 는 기존 PPTX 파일을 python-pptx 오브젝트 모델 기반으로 결정론적 파싱하여 DesignSpec 으로 변환합니다.
 
 - **지원 요소**: 텍스트박스, 도형(22종), 커넥터/선, 이미지, 배경, 발표자 노트
 - **도형 22종**: Basic(3) + Arrows(5) + Polygons(7) + Stars(3) + Flowchart(3) + Line(1)

@@ -11,6 +11,7 @@ from ppt_generator.interfaces.schemas import (
     GridCell,
     GridPlan,
     LayoutNode,
+    PptxAnimation,
     PptxGradientStop,
     PptxImage,
     PptxLinearGradient,
@@ -19,6 +20,7 @@ from ppt_generator.interfaces.schemas import (
     PptxSlideSpec,
     PptxTextBox,
     PptxTextRun,
+    PptxTransition,
 )
 
 
@@ -63,6 +65,7 @@ RENDER_FIELD_POLICIES: dict[type, dict[str, RenderFieldPolicy]] = {
             "images",
             "speaker_notes",
             "slide_type",
+            "transition",
         ),
         **_scoped(
             RenderFieldKind.PPTX_ONLY,
@@ -133,6 +136,7 @@ RENDER_FIELD_POLICIES: dict[type, dict[str, RenderFieldPolicy]] = {
             "autofit",
             "autofit_font_scale",
             "z_index",
+            "animation",
         ),
         **_scoped(
             RenderFieldKind.PPTX_ONLY,
@@ -177,6 +181,7 @@ RENDER_FIELD_POLICIES: dict[type, dict[str, RenderFieldPolicy]] = {
             "autofit_mode",
             "z_index",
             "rotation",
+            "animation",
         ),
         **_scoped(
             RenderFieldKind.PPTX_ONLY,
@@ -198,6 +203,7 @@ RENDER_FIELD_POLICIES: dict[type, dict[str, RenderFieldPolicy]] = {
             "height_px",
             "corner_radius_px",
             "z_index",
+            "animation",
         ),
         **_scoped(
             RenderFieldKind.PPTX_ONLY,
@@ -219,6 +225,12 @@ RENDER_FIELD_POLICIES: dict[type, dict[str, RenderFieldPolicy]] = {
             "그리드 lint에 쓰이며 출력 픽셀을 직접 결정하지 않는다.",
             "grid_cell",
         ),
+    },
+    PptxAnimation: {
+        **_shared("effect", "step", "direction", "duration_ms", "delay_ms"),
+    },
+    PptxTransition: {
+        **_shared("effect", "direction", "duration_ms"),
     },
     GridCell: {
         **_scoped(

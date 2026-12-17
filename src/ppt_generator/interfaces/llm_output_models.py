@@ -20,6 +20,9 @@ from ppt_generator.interfaces.output_models.design_doc import (
     DesignThemeOutput as DesignThemeOutput,
 )
 from ppt_generator.interfaces.output_models.elements import (
+    AnimationOutput as AnimationOutput,
+)
+from ppt_generator.interfaces.output_models.elements import (
     ParagraphOutput as ParagraphOutput,
 )
 from ppt_generator.interfaces.output_models.elements import (
@@ -30,6 +33,9 @@ from ppt_generator.interfaces.output_models.elements import (
 )
 from ppt_generator.interfaces.output_models.elements import (
     TextRunOutput as TextRunOutput,
+)
+from ppt_generator.interfaces.output_models.elements import (
+    TransitionOutput as TransitionOutput,
 )
 from ppt_generator.interfaces.output_models.elements import (
     _convert_paragraphs as _convert_paragraphs,

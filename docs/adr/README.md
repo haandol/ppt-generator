@@ -89,6 +89,7 @@ docs/adr/
 - [0001 슬라이드별 HTML 파일 분리 + iframe 컨테이너](./slides/0001-per-slide-html-iframe.md)
 - [0002 컨텍스트 안전 HTML 렌더링](./slides/0002-context-safe-html-rendering.md)
 - [0003 line shape 방향 무관 끝점 계약](./slides/0003-line-shape-direction-agnostic-endpoints.md)
+- [0004 슬라이드 애니메이션 스펙과 페이지 단위 HTML 뷰어](./slides/0004-slide-animation-and-paged-viewer.md)
 
 ### pptx-export — PPTX 내보내기
 

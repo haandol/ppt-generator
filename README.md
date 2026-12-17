@@ -233,6 +233,11 @@ After the design spec is finalized, request an HTML preview:
 Export as HTML and open it.
 ```
 
+`slides.html` is a paged presentation viewer: `→`, `Space` or a click advances build
+animations and slides, `←` goes back, `O` opens the overview and `F` toggles full screen.
+The design step adds click-by-click reveals where they stage a data flow or dense content;
+the same animations and slide transitions are written into the PPTX.
+
 To export in PPTX format:
 
 ```

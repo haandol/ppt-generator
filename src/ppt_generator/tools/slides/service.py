@@ -14,7 +14,10 @@ from ppt_generator.interfaces.schemas import (
     SlidesResponse,
 )
 from ppt_generator.interfaces.spec_utils import clean_slide_spec
-from ppt_generator.tools.slides.html_renderer import spec_to_html_section
+from ppt_generator.tools.slides.html_renderer import (
+    slide_build_attrs,
+    spec_to_html_section,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +52,10 @@ class SlidesService:
         bg_image_utils.reset_cache()
 
         slide_htmls: list[str] = []
+        cleaned_specs: list[PptxSlideSpec] = []
         for idx, raw_spec in enumerate(design_spec.slides):
             spec = clean_slide_spec(raw_spec)
+            cleaned_specs.append(spec)
             bg_b64: str | None = None
             if spec.slide_type in ("title", "closing") and bg_image_policy != "none":
                 bg_b64 = bg_image_utils.get_bg_image_base64(color_theme)
@@ -67,7 +72,7 @@ class SlidesService:
             )
             slide_htmls.append(slide_html)
 
-        container_html = self._build_container_html(len(slide_htmls))
+        container_html = self._build_container_html(len(slide_htmls), cleaned_specs)
 
         session_id = str(uuid.uuid4())
         self._sessions[session_id] = container_html
@@ -129,16 +134,26 @@ class SlidesService:
         return template.replace("{slide_content}", section_html)
 
     @staticmethod
-    def _build_container_html(slide_count: int) -> str:
-        """iframe 컨테이너 HTML을 생성한다."""
+    def _build_container_html(
+        slide_count: int, specs: list[PptxSlideSpec] | None = None
+    ) -> str:
+        """페이지 단위 발표 뷰어 컨테이너 HTML을 생성한다 (slides/0004).
+
+        각 슬라이드는 iframe 으로 참조하며, `#build` 해시로 열어 단계 재생을 켠다.
+        specs 가 주어지면 슬라이드별 클릭 수·전환을 데이터 속성으로 싣는다.
+        """
         parts: list[str] = []
         for i in range(slide_count):
-            filename = f"slide_{i + 1:02d}.html"
+            filename = f"slides/slide_{i + 1:02d}.html"
+            attrs = (
+                slide_build_attrs(specs[i])
+                if specs is not None and i < len(specs)
+                else ' data-steps="0"'
+            )
             parts.append(
-                f'<div class="slide-wrapper">\n'
-                f'    <div class="slide-number">{i + 1} / {slide_count}</div>\n'
-                f'    <iframe src="slides/{filename}"></iframe>\n'
-                f"</div>"
+                f'<div class="slide" data-index="{i + 1}"{attrs}>'
+                f'<iframe src="{filename}#build" data-src="{filename}"'
+                f' title="Slide {i + 1}"></iframe></div>'
             )
         content = "\n".join(parts)
         template = SLIDES_CONTAINER_TEMPLATE_PATH.read_text(encoding="utf-8")

@@ -31,4 +31,8 @@ Use the schema returned by prepare rather than copying the saved spec's internal
 Include existing rendering-relevant values that the schema can express; omitting optional
 style fields may reset defaults. Exactly one of textbox or shape is populated.
 Preserve the source language and content except where the user requested a change.
+The server keeps the element's current animation unless you return a new one; set it
+only when requested. Removing an animation belongs to the slide-edit workflow.
+When the request changes visible text, keep it factual and choose the simplest wording
+that cannot be misread.
 </output_contract>

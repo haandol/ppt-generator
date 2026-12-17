@@ -208,6 +208,11 @@
           "path": "docs/adr/slides/0003-line-shape-direction-agnostic-endpoints.md",
           "status": "Accepted (2026-07-21)",
           "summary": "line shape 방향 무관 끝점 계약"
+        },
+        {
+          "path": "docs/adr/slides/0004-slide-animation-and-paged-viewer.md",
+          "status": "Accepted (2026-12-17)",
+          "summary": "요소 단위 등장 애니메이션·슬라이드 전환을 공유 스펙으로 두고, HTML 컨테이너를 클릭 진행 페이지 뷰어로 전환"
         }
       ]
     },

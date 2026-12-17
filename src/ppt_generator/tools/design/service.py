@@ -382,6 +382,8 @@ class DesignService:
                 component_id=component_id,
                 z_index=existing.z_index,
                 grid_cell=existing.grid_cell,
+                # 부분 수정은 애니메이션을 지정할 때만 바꾼다 (제거는 slide edit).
+                animation=new_tb.animation or existing.animation,
             )
             new_textboxes = list(spec.textboxes)
             new_textboxes[idx] = new_tb
@@ -397,6 +399,7 @@ class DesignService:
                 component_id=component_id,
                 z_index=existing.z_index,
                 grid_cell=existing.grid_cell,
+                animation=new_shape.animation or existing.animation,
             )
             new_shapes = list(spec.shapes)
             new_shapes[idx] = new_shape

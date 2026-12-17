@@ -28,6 +28,16 @@ def _strip_none_grid_cell(data: dict) -> None:
                 item.pop("grid_cell", None)
 
 
+def _strip_none_animation(data: dict) -> None:
+    """애니메이션·전환이 없으면 키를 제거해 기존 스펙 JSON 을 그대로 유지한다."""
+    for key in ("textboxes", "shapes", "images"):
+        for item in data.get(key, []):
+            if item.get("animation") is None:
+                item.pop("animation", None)
+    if data.get("transition") is None:
+        data.pop("transition", None)
+
+
 def _strip_empty_grid_plan(data: dict) -> None:
     """grid_plan이 None이면 키 자체를 제거한다."""
     if data.get("grid_plan") is None:
@@ -58,6 +68,7 @@ def slide_spec_to_json(slide_spec: PptxSlideSpec) -> str:
     _strip_slide_internals(data)
     _strip_none_z_index(data)
     _strip_none_grid_cell(data)
+    _strip_none_animation(data)
     _strip_empty_grid_plan(data)
     return json.dumps(data, ensure_ascii=False, indent=2)
 
@@ -75,5 +86,6 @@ def design_spec_to_json(design_spec: DesignSpec) -> str:
         _strip_slide_internals(slide)
         _strip_none_z_index(slide)
         _strip_none_grid_cell(slide)
+        _strip_none_animation(slide)
         _strip_empty_grid_plan(slide)
     return json.dumps(data, ensure_ascii=False, indent=2)

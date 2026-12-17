@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 
+from ppt_generator.interfaces.animation import parse_animation, parse_transition
 from ppt_generator.interfaces.schemas import (
     DesignDoc,
     DesignSpec,
@@ -139,6 +140,7 @@ def parse_slide_spec(data: dict) -> PptxSlideSpec:
                 z_index=tb.get("z_index"),
                 grid_cell=tb.get("grid_cell"),
                 component_id=tb.get("component_id"),
+                animation=parse_animation(tb.get("animation")),
             )
         )
 
@@ -206,6 +208,7 @@ def parse_slide_spec(data: dict) -> PptxSlideSpec:
                 grid_cell=s.get("grid_cell"),
                 component_id=s.get("component_id"),
                 rotation=s.get("rotation", 0.0),
+                animation=parse_animation(s.get("animation")),
             )
         )
 
@@ -220,6 +223,7 @@ def parse_slide_spec(data: dict) -> PptxSlideSpec:
             corner_radius_px=img.get("corner_radius_px"),
             z_index=img.get("z_index"),
             grid_cell=img.get("grid_cell"),
+            animation=parse_animation(img.get("animation")),
         )
         for img in data.get("images", [])
     ]
@@ -234,6 +238,7 @@ def parse_slide_spec(data: dict) -> PptxSlideSpec:
         slide_type=data.get("slide_type", "content"),
         grid_plan=_parse_grid_plan(data.get("grid_plan")),
         design_doc=_parse_design_doc(data.get("design_doc")),
+        transition=parse_transition(data.get("transition")),
     )
 
 

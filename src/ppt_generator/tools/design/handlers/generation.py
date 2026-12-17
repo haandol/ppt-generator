@@ -420,7 +420,9 @@ def handle_finalize_design_spec(
 
     slides_html_path: str | None = None
     if deps.slides_service is not None and slide_count > 0:
-        container_html = SlidesService._build_container_html(slide_count)
+        container_html = SlidesService._build_container_html(
+            slide_count, project_service.load_design_spec(project_dir).slides
+        )
         path = project_dir / "slides.html"
         path.write_text(container_html, encoding="utf-8")
         slides_html_path = str(path)
