@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 from pathlib import Path
 
 from ppt_generator.interfaces.constants import PROJECT_OUTLINE_DIR
@@ -20,6 +21,11 @@ from ppt_generator.tools.project.slide_file_store import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _write_slide_json(path: Path, data: dict) -> None:
+    """슬라이드 아웃라인 dict 를 들여쓰기 JSON 으로 기록한다."""
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 class JsonlStore:
@@ -36,18 +42,12 @@ class JsonlStore:
     @staticmethod
     def _save_slides_to_dir(directory: Path, slides: list[dict]) -> None:
         """슬라이드 리스트를 개별 JSON 파일로 저장한다. 기존 디렉토리는 덮어쓴다."""
-        import shutil
-
         if directory.exists():
             shutil.rmtree(directory)
         directory.mkdir(parents=True)
         for i, s in enumerate(slides):
             s["slide_index"] = i
-            fname = slide_filename(i)
-            (directory / fname).write_text(
-                json.dumps(s, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+            _write_slide_json(directory / slide_filename(i), s)
 
     def load_outline(self, project_dir: Path) -> str:
         slides = self._load_slides_from_dir(project_dir / PROJECT_OUTLINE_DIR)
@@ -83,8 +83,7 @@ class JsonlStore:
 
     def get_outline_slide_count(self, project_dir: Path) -> int:
         """outline의 슬라이드 수를 반환한다. 없으면 0."""
-        files = sorted_slide_files(project_dir / PROJECT_OUTLINE_DIR)
-        return len(files) if files else 0
+        return len(sorted_slide_files(project_dir / PROJECT_OUTLINE_DIR))
 
     _PLACEHOLDER_OUTLINE: dict = {
         "title": "",
@@ -109,12 +108,7 @@ class JsonlStore:
 
         if current_count == 0:
             outline_dir.mkdir(parents=True, exist_ok=True)
-            for i in range(design_spec_count):
-                data = {**self._PLACEHOLDER_OUTLINE, "slide_index": i}
-                (outline_dir / slide_filename(i)).write_text(
-                    json.dumps(data, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
+            self._write_placeholders(outline_dir, 0, design_spec_count)
             logger.info(
                 "outline 전체 placeholder 생성: %d장, dir=%s",
                 design_spec_count,
@@ -125,12 +119,7 @@ class JsonlStore:
         if current_count >= design_spec_count:
             return False
 
-        for i in range(current_count, design_spec_count):
-            data = {**self._PLACEHOLDER_OUTLINE, "slide_index": i}
-            (outline_dir / slide_filename(i)).write_text(
-                json.dumps(data, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+        self._write_placeholders(outline_dir, current_count, design_spec_count)
         logger.info(
             "outline placeholder 패딩: %d → %d장, dir=%s",
             current_count,
@@ -138,6 +127,12 @@ class JsonlStore:
             outline_dir,
         )
         return True
+
+    def _write_placeholders(self, outline_dir: Path, start: int, stop: int) -> None:
+        """[start, stop) 인덱스에 placeholder 아웃라인 파일을 기록한다."""
+        for i in range(start, stop):
+            data = {**self._PLACEHOLDER_OUTLINE, "slide_index": i}
+            _write_slide_json(outline_dir / slide_filename(i), data)
 
     # --- 개별 슬라이드 CRUD ---
 
@@ -147,15 +142,11 @@ class JsonlStore:
         """개별 슬라이드 아웃라인을 저장한다."""
         data = json.loads(slide_json)
         data["slide_index"] = index
-        serialized = json.dumps(data, ensure_ascii=False, indent=2)
-        fname = slide_filename(index)
-
         outline_dir = project_dir / PROJECT_OUTLINE_DIR
         outline_dir.mkdir(parents=True, exist_ok=True)
-        (outline_dir / fname).write_text(serialized, encoding="utf-8")
-        logger.info(
-            "슬라이드 아웃라인 저장: index=%d, path=%s", index, outline_dir / fname
-        )
+        path = outline_dir / slide_filename(index)
+        _write_slide_json(path, data)
+        logger.info("슬라이드 아웃라인 저장: index=%d, path=%s", index, path)
 
     def update_outline_slide(
         self, project_dir: Path, index: int, slide_json: str
@@ -174,9 +165,7 @@ class JsonlStore:
         new_data = json.loads(slide_json)
         existing.update({k: v for k, v in new_data.items() if k != "slide_index"})
         existing["slide_index"] = index
-        files[index].write_text(
-            json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _write_slide_json(files[index], existing)
         logger.info("슬라이드 업데이트: index=%d, path=%s", index, files[index])
 
     def insert_outline_slide(
@@ -184,19 +173,13 @@ class JsonlStore:
     ) -> None:
         """아웃라인에 슬라이드를 삽입한다."""
         outline_dir = project_dir / PROJECT_OUTLINE_DIR
-        files = sorted_slide_files(outline_dir)
-        if not files:
-            outline_dir.mkdir(exist_ok=True)
-            data = json.loads(slide_json)
-            data["slide_index"] = index
-            (outline_dir / slide_filename(index)).write_text(
-                json.dumps(data, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            logger.info("outline 파일이 없어 새 파일 생성: index=%d", index)
-            return
         data = json.loads(slide_json)
         data["slide_index"] = index
+        if not sorted_slide_files(outline_dir):
+            outline_dir.mkdir(exist_ok=True)
+            _write_slide_json(outline_dir / slide_filename(index), data)
+            logger.info("outline 파일이 없어 새 파일 생성: index=%d", index)
+            return
         content = json.dumps(data, ensure_ascii=False, indent=2)
         insert_slide_file(outline_dir, index, content)
         logger.info("슬라이드 삽입: index=%d, dir=%s", index, outline_dir)

@@ -16,6 +16,7 @@ import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.oxml.ns import qn
 
 from ppt_generator.interfaces.constants import (
@@ -36,10 +37,8 @@ from ppt_generator.tools.pptx_import.style_extractor import StyleExtractorMixin
 from ppt_generator.tools.pptx_import.text_extractor import TextExtractorMixin
 from ppt_generator.tools.pptx_import.theme_resolver import (
     DefaultRunProps,
-    extract_default_tab_size_from_ppr,
-    extract_line_spacing_from_ppr,
+    extract_level_props,
     extract_master_tx_styles,
-    extract_props_from_rpr,
     extract_theme_color_map,
     extract_theme_color_map_for_master,
     extract_theme_fonts_for_master,
@@ -47,7 +46,6 @@ from ppt_generator.tools.pptx_import.theme_resolver import (
 )
 
 # 하위 호환: 외부에서 기존 private 이름으로 import하는 코드 지원
-_DefaultRunProps = DefaultRunProps
 _extract_theme_color_map = extract_theme_color_map
 
 if TYPE_CHECKING:
@@ -155,85 +153,10 @@ class SlideReader(ShapeExtractorMixin, TextExtractorMixin, StyleExtractorMixin):
         images: list[PptxImage] = []
         warnings: list[str] = []
 
-        z_counter = 0
-
-        # 1) 레이아웃/마스터의 정적 요소(로고, "Thank you!", 저작권 등 비-placeholder
-        #    텍스트박스·그림·도형)를 먼저 상속한다. placeholder 는 슬라이드가 오버라이드
-        #    하므로 제외하고, full-bleed 배경 그림도 배경으로 이미 처리하므로 제외한다.
-        # 슬라이드 자체 텍스트를 미리 등록해, 레이아웃·마스터에서 동일 텍스트(저작권 등)를
-        # 중복 상속하지 않도록 한다.
-        seen_static_text: set = set()
-        try:
-            for sh in slide.shapes:
-                if getattr(sh, "has_text_frame", False) and sh.text_frame.text.strip():
-                    seen_static_text.add("".join(sh.text_frame.text.split()))
-        except Exception:
-            logger.debug("슬라이드 텍스트 사전 스캔 실패", exc_info=True)
-
-        from pptx.enum.shapes import MSO_SHAPE_TYPE
-
-        _layout = getattr(slide, "slide_layout", None)
-        _master = getattr(_layout, "slide_master", None)
-        # PowerPoint 규칙: layout 이 자체 장식 그림(로고 등)을 제공하면 master 의
-        # 장식 그림은 가려진다. layout 에 로고가 없을 때만 master 로고로 폴백한다.
-        # (예: "Title Slide 1B" 는 layout 오른쪽 로고 + master 왼쪽 로고 → 오른쪽만
-        # 표시돼야 하는데, 둘 다 상속하면 왼쪽 로고가 잘못 나타난다 — slide1 회귀.)
-        layout_has_picture = False
-        try:
-            for sh in self._static_inherited_shapes(_layout) if _layout else []:
-                if getattr(sh, "shape_type", None) == MSO_SHAPE_TYPE.PICTURE:
-                    layout_has_picture = True
-                    break
-        except Exception:
-            logger.debug("layout 그림 존재 확인 실패", exc_info=True)
-
-        for source in (_layout, _master):
-            if source is None:
-                continue
-            is_master = source is _master
-            for shape in self._static_inherited_shapes(source):
-                # master 의 장식 그림은 layout 이 이미 그림을 제공하면 제외.
-                if (
-                    is_master
-                    and getattr(shape, "shape_type", None) == MSO_SHAPE_TYPE.PICTURE
-                    and layout_has_picture
-                ):
-                    continue
-                # 레이아웃·마스터 중복 방지: 동일 텍스트 요소는 한 번만 상속
-                if (
-                    getattr(shape, "has_text_frame", False)
-                    and shape.text_frame.text.strip()
-                ):
-                    key = "".join(shape.text_frame.text.split())
-                    if key in seen_static_text:
-                        continue
-                    seen_static_text.add(key)
-                else:
-                    # 그림 등: 위치+크기로 layout↔master 중복만 제거. layout 내부에
-                    # 같은 위치로 의도적으로 겹쳐 쌓은 그림(예: 흰색 로고 위에 검은색
-                    # 로고를 덮어 검게 보이게 하는 스택)은 중복이 아니므로, 스킵 판정은
-                    # master 단계에서만 하고 layout 요소는 모두 상속한다(slide2 로고 색).
-                    pos_key = (
-                        round((shape.left or 0) / 9525),
-                        round((shape.top or 0) / 9525),
-                        round((shape.width or 0) / 9525),
-                        round((shape.height or 0) / 9525),
-                    )
-                    if is_master and pos_key in seen_static_text:
-                        continue
-                    seen_static_text.add(pos_key)
-                prev_counts = (len(textboxes), len(shapes), len(images))
-                try:
-                    self._extract_shape(shape, textboxes, shapes, images, warnings)
-                except Exception:
-                    logger.debug(
-                        "상속 요소 추출 실패 (name=%s)",
-                        getattr(shape, "name", "?"),
-                        exc_info=True,
-                    )
-                z_counter = self._assign_z(
-                    textboxes, shapes, images, prev_counts, z_counter
-                )
+        # 1) 레이아웃/마스터의 정적 요소를 먼저 상속한다 (슬라이드 요소 아래에 렌더됨).
+        z_counter = self._extract_inherited_elements(
+            slide, textboxes, shapes, images, warnings
+        )
 
         # 2) 슬라이드 자체 요소 (상속 요소 위에 렌더됨)
         for shape in slide.shapes:
@@ -280,6 +203,93 @@ class SlideReader(ShapeExtractorMixin, TextExtractorMixin, StyleExtractorMixin):
             slide_type=slide_type,
         )
 
+    def _extract_inherited_elements(
+        self,
+        slide: Slide,
+        textboxes: list[PptxTextBox],
+        shapes: list[PptxShape],
+        images: list[PptxImage],
+        warnings: list[str],
+    ) -> int:
+        """레이아웃/마스터의 정적 요소를 상속해 추가하고 다음 z_index 를 반환한다."""
+        z_counter = 0
+        # 레이아웃/마스터의 정적 요소(로고, "Thank you!", 저작권 등 비-placeholder
+        # 텍스트박스·그림·도형)를 상속한다. placeholder 는 슬라이드가 오버라이드
+        # 하므로 제외하고, full-bleed 배경 그림도 배경으로 이미 처리하므로 제외한다.
+        # 슬라이드 자체 텍스트를 미리 등록해, 레이아웃·마스터에서 동일 텍스트(저작권 등)를
+        # 중복 상속하지 않도록 한다.
+        seen_static_text: set = set()
+        try:
+            for sh in slide.shapes:
+                if getattr(sh, "has_text_frame", False) and sh.text_frame.text.strip():
+                    seen_static_text.add("".join(sh.text_frame.text.split()))
+        except Exception:
+            logger.debug("슬라이드 텍스트 사전 스캔 실패", exc_info=True)
+
+        layout = getattr(slide, "slide_layout", None)
+        master = getattr(layout, "slide_master", None)
+        # PowerPoint 규칙: layout 이 자체 장식 그림(로고 등)을 제공하면 master 의
+        # 장식 그림은 가려진다. layout 에 로고가 없을 때만 master 로고로 폴백한다.
+        # (예: "Title Slide 1B" 는 layout 오른쪽 로고 + master 왼쪽 로고 → 오른쪽만
+        # 표시돼야 하는데, 둘 다 상속하면 왼쪽 로고가 잘못 나타난다 — slide1 회귀.)
+        layout_has_picture = False
+        try:
+            for sh in self._static_inherited_shapes(layout) if layout else []:
+                if getattr(sh, "shape_type", None) == MSO_SHAPE_TYPE.PICTURE:
+                    layout_has_picture = True
+                    break
+        except Exception:
+            logger.debug("layout 그림 존재 확인 실패", exc_info=True)
+
+        for source in (layout, master):
+            if source is None:
+                continue
+            is_master = source is master
+            for shape in self._static_inherited_shapes(source):
+                # master 의 장식 그림은 layout 이 이미 그림을 제공하면 제외.
+                if (
+                    is_master
+                    and getattr(shape, "shape_type", None) == MSO_SHAPE_TYPE.PICTURE
+                    and layout_has_picture
+                ):
+                    continue
+                # 레이아웃·마스터 중복 방지: 동일 텍스트 요소는 한 번만 상속
+                if (
+                    getattr(shape, "has_text_frame", False)
+                    and shape.text_frame.text.strip()
+                ):
+                    key = "".join(shape.text_frame.text.split())
+                    if key in seen_static_text:
+                        continue
+                    seen_static_text.add(key)
+                else:
+                    # 그림 등: 위치+크기로 layout↔master 중복만 제거. layout 내부에
+                    # 같은 위치로 의도적으로 겹쳐 쌓은 그림(예: 흰색 로고 위에 검은색
+                    # 로고를 덮어 검게 보이게 하는 스택)은 중복이 아니므로, 스킵 판정은
+                    # master 단계에서만 하고 layout 요소는 모두 상속한다(slide2 로고 색).
+                    pos_key = (
+                        round((shape.left or 0) / PX_TO_EMU),
+                        round((shape.top or 0) / PX_TO_EMU),
+                        round((shape.width or 0) / PX_TO_EMU),
+                        round((shape.height or 0) / PX_TO_EMU),
+                    )
+                    if is_master and pos_key in seen_static_text:
+                        continue
+                    seen_static_text.add(pos_key)
+                prev_counts = (len(textboxes), len(shapes), len(images))
+                try:
+                    self._extract_shape(shape, textboxes, shapes, images, warnings)
+                except Exception:
+                    logger.debug(
+                        "상속 요소 추출 실패 (name=%s)",
+                        getattr(shape, "name", "?"),
+                        exc_info=True,
+                    )
+                z_counter = self._assign_z(
+                    textboxes, shapes, images, prev_counts, z_counter
+                )
+        return z_counter
+
     def _assign_z(
         self,
         textboxes: list[PptxTextBox],
@@ -323,8 +333,6 @@ class SlideReader(ShapeExtractorMixin, TextExtractorMixin, StyleExtractorMixin):
         - 텍스트 없는 빈 도형/장식은 제외 (노이즈 방지)
         - 로고 그림, 정적 텍스트박스("Thank you!", 저작권 등)만 포함
         """
-        from pptx.enum.shapes import MSO_SHAPE_TYPE
-
         result = []
         slide_w = self._presentation_width
         slide_h = self._presentation_height
@@ -391,32 +399,7 @@ class SlideReader(ShapeExtractorMixin, TextExtractorMixin, StyleExtractorMixin):
                 lstStyle = txBody.find(qn("a:lstStyle"))
                 if lstStyle is None:
                     continue
-                level_map: dict[int, DefaultRunProps] = {}
-                for lvl_idx in range(9):
-                    lvl_pPr = lstStyle.find(qn(f"a:lvl{lvl_idx + 1}pPr"))
-                    if lvl_pPr is None:
-                        continue
-                    def_rPr = lvl_pPr.find(qn("a:defRPr"))
-                    props = extract_props_from_rpr(def_rPr, self._theme_color_map)
-                    pct, pts = extract_line_spacing_from_ppr(lvl_pPr)
-                    props.line_spacing_pct = pct
-                    props.line_spacing_pt = pts
-                    props.default_tab_size_px = extract_default_tab_size_from_ppr(
-                        lvl_pPr
-                    )
-                    if any(
-                        value is not None
-                        for value in (
-                            props.font_size_pt,
-                            props.color,
-                            props.bold,
-                            props.font_name,
-                            props.line_spacing_pct,
-                            props.line_spacing_pt,
-                            props.default_tab_size_px,
-                        )
-                    ):
-                        level_map[lvl_idx] = props
+                level_map = extract_level_props(lstStyle, self._theme_color_map)
                 if level_map:
                     self._layout_def_rpr[ph_idx] = level_map
         except Exception:
@@ -531,8 +514,6 @@ class SlideReader(ShapeExtractorMixin, TextExtractorMixin, StyleExtractorMixin):
         좌상단 근처에서 시작해 캔버스의 대부분(≥95%)을 덮는 그림을 배경으로 본다.
         """
         try:
-            from pptx.enum.shapes import MSO_SHAPE_TYPE
-
             slide_w = self._presentation_width
             slide_h = self._presentation_height
             if not slide_w or not slide_h:

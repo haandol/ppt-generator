@@ -90,7 +90,7 @@ class ImageStore:
         """단일 이미지의 image_path를 slides/images/에 동기화한다."""
         images_dir = project_dir / PROJECT_IMAGES_DIR
         images_dir.mkdir(parents=True, exist_ok=True)
-        fname = self._html_store._image_filename(slide_idx, img_idx)
+        fname = self._html_store.image_filename(slide_idx, img_idx)
 
         if _is_url(img.image_path):
             ext = _guess_ext_from_url(img.image_path)

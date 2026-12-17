@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
-from xml.etree.ElementTree import Element
+from xml.etree.ElementTree import Element, fromstring
 
 from pptx.oxml.ns import qn
 
@@ -147,6 +147,24 @@ def resolve_scheme_color(
     return base_hex
 
 
+def resolve_color_choice(
+    color_parent: Element, theme_color_map: dict[str, str] | None = None
+) -> str | None:
+    """색 요소의 부모(a:solidFill, a:gs 등)에서 직속 색을 해석한다.
+
+    값이 있는 srgbClr 를 우선하고, 없으면 schemeClr 를 테마 맵으로 해석한다.
+    """
+    srgb = color_parent.find(qn("a:srgbClr"))
+    if srgb is not None:
+        val = srgb.get("val")
+        if val:
+            return f"#{val}"
+    scheme = color_parent.find(qn("a:schemeClr"))
+    if scheme is not None:
+        return resolve_scheme_color(scheme, theme_color_map)
+    return None
+
+
 def extract_color_from_rpr(
     rpr_el: Element | None, theme_color_map: dict[str, str] | None = None
 ) -> str | None:
@@ -156,15 +174,7 @@ def extract_color_from_rpr(
     solid = rpr_el.find(qn("a:solidFill"))
     if solid is None:
         return None
-    srgb = solid.find(qn("a:srgbClr"))
-    if srgb is not None:
-        val = srgb.get("val")
-        if val:
-            return f"#{val}"
-    scheme = solid.find(qn("a:schemeClr"))
-    if scheme is not None:
-        return resolve_scheme_color(scheme, theme_color_map)
-    return None
+    return resolve_color_choice(solid, theme_color_map)
 
 
 def extract_props_from_rpr(
@@ -195,6 +205,51 @@ def extract_props_from_rpr(
     )
 
 
+_DRAWINGML_NS = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+
+
+def _master_theme_xml(master) -> Element | None:
+    """슬라이드 마스터에 연결된 테마 파트를 파싱한다. 테마가 없으면 None."""
+    for rel in master.part.rels.values():
+        if "theme" in rel.reltype:
+            return fromstring(rel.target_part.blob)
+    return None
+
+
+def extract_level_props(
+    list_style_el: Element, theme_color_map: dict[str, str] | None = None
+) -> dict[int, DefaultRunProps]:
+    """목록 스타일(lstStyle/titleStyle 등)의 lvl1~9pPr 에서 레벨별 기본 서식을 추출.
+
+    서식 값이 하나도 없는 레벨은 결과에서 제외한다.
+    """
+    level_map: dict[int, DefaultRunProps] = {}
+    for lvl_idx in range(9):
+        lvl_pPr = list_style_el.find(qn(f"a:lvl{lvl_idx + 1}pPr"))
+        if lvl_pPr is None:
+            continue
+        def_rPr = lvl_pPr.find(qn("a:defRPr"))
+        props = extract_props_from_rpr(def_rPr, theme_color_map)
+        pct, pts = extract_line_spacing_from_ppr(lvl_pPr)
+        props.line_spacing_pct = pct
+        props.line_spacing_pt = pts
+        props.default_tab_size_px = extract_default_tab_size_from_ppr(lvl_pPr)
+        if any(
+            value is not None
+            for value in (
+                props.font_size_pt,
+                props.color,
+                props.bold,
+                props.font_name,
+                props.line_spacing_pct,
+                props.line_spacing_pt,
+                props.default_tab_size_px,
+            )
+        ):
+            level_map[lvl_idx] = props
+    return level_map
+
+
 def extract_theme_fonts_for_master(master) -> dict[str, str]:
     """마스터 테마의 fontScheme 에서 major(+mj-lt)/minor(+mn-lt) latin 폰트를 추출.
 
@@ -204,23 +259,14 @@ def extract_theme_fonts_for_master(master) -> dict[str, str]:
     """
     fonts: dict[str, str] = {}
     try:
-        theme_part = None
-        for rel in master.part.rels.values():
-            if "theme" in rel.reltype:
-                theme_part = rel.target_part
-                break
-        if theme_part is None:
+        theme_xml = _master_theme_xml(master)
+        if theme_xml is None:
             return fonts
-
-        from xml.etree.ElementTree import fromstring
-
-        theme_xml = fromstring(theme_part.blob)
-        ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
-        font_scheme = theme_xml.find(".//a:fontScheme", ns)
+        font_scheme = theme_xml.find(".//a:fontScheme", _DRAWINGML_NS)
         if font_scheme is None:
             return fonts
-        major = font_scheme.find("a:majorFont/a:latin", ns)
-        minor = font_scheme.find("a:minorFont/a:latin", ns)
+        major = font_scheme.find("a:majorFont/a:latin", _DRAWINGML_NS)
+        minor = font_scheme.find("a:minorFont/a:latin", _DRAWINGML_NS)
         major_tf = major.get("typeface") if major is not None else None
         minor_tf = minor.get("typeface") if minor is not None else None
         if major_tf:
@@ -240,20 +286,10 @@ def extract_theme_color_map_for_master(master) -> dict[str, str]:
     """
     color_map: dict[str, str] = {}
     try:
-        theme_part = None
-        for rel in master.part.rels.values():
-            if "theme" in rel.reltype:
-                theme_part = rel.target_part
-                break
-        if theme_part is None:
+        theme_xml = _master_theme_xml(master)
+        if theme_xml is None:
             return color_map
-
-        from xml.etree.ElementTree import fromstring
-
-        theme_xml = fromstring(theme_part.blob)
-
-        ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
-        clr_scheme = theme_xml.find(".//a:clrScheme", ns)
+        clr_scheme = theme_xml.find(".//a:clrScheme", _DRAWINGML_NS)
         if clr_scheme is None:
             return color_map
 
@@ -325,31 +361,7 @@ def extract_master_tx_styles(
             style_el = txStyles.find(qn(f"p:{style_name}"))
             if style_el is None:
                 continue
-            level_map: dict[int, DefaultRunProps] = {}
-            for lvl_idx in range(9):
-                lvl_pPr = style_el.find(qn(f"a:lvl{lvl_idx + 1}pPr"))
-                if lvl_pPr is None:
-                    continue
-                def_rPr = lvl_pPr.find(qn("a:defRPr"))
-                props = extract_props_from_rpr(def_rPr, theme_map)
-                pct, pts = extract_line_spacing_from_ppr(lvl_pPr)
-                props.line_spacing_pct = pct
-                props.line_spacing_pt = pts
-                props.default_tab_size_px = extract_default_tab_size_from_ppr(lvl_pPr)
-                if any(
-                    value is not None
-                    for value in (
-                        props.font_size_pt,
-                        props.color,
-                        props.bold,
-                        props.font_name,
-                        props.line_spacing_pct,
-                        props.line_spacing_pt,
-                        props.default_tab_size_px,
-                    )
-                ):
-                    level_map[lvl_idx] = props
-            result[style_name] = level_map
+            result[style_name] = extract_level_props(style_el, theme_map)
     except Exception:
         logger.debug("마스터 txStyles 추출 실패", exc_info=True)
     return result

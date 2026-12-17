@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 from pathlib import Path
 
 from ppt_generator.interfaces.schemas import DesignSpec, PptxSlideSpec
@@ -36,8 +37,6 @@ class DesignSpecStore:
     def save_design_spec(self, project_dir: Path, design_spec: DesignSpec) -> None:
         spec_dir = self._design_spec_dir(project_dir)
         if spec_dir.exists():
-            import shutil
-
             shutil.rmtree(spec_dir)
         spec_dir.mkdir(parents=True)
         for i, slide in enumerate(design_spec.slides):

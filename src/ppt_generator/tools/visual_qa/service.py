@@ -57,6 +57,9 @@ _COLOR_FIELDS = {
     "border_color",
     "text_color",
 }
+_NUMERIC_FIELDS = (
+    _GEOMETRY_FIELDS | _PADDING_FIELDS | {"line_spacing_pt", "text_size_pt"}
+)
 _ISSUE_ALLOWED_FIELDS: dict[str, set[str]] = {
     "text_truncation": _GEOMETRY_FIELDS | _PADDING_FIELDS | _TEXT_FLOW_FIELDS,
     "overlap": _GEOMETRY_FIELDS,
@@ -235,30 +238,19 @@ def _issue_permissions(
         issue_types.add(issue_type)
         allowed_fields = _ISSUE_ALLOWED_FIELDS.get(issue_type, set())
         allowed_run_fields = _ISSUE_ALLOWED_RUN_FIELDS.get(issue_type, set())
-        _grant_issue_permission(
-            field_permissions,
-            issue.get("element_type"),
-            issue.get("element_index"),
-            allowed_fields,
-        )
-        _grant_issue_permission(
-            field_permissions,
-            issue.get("related_element_type"),
-            issue.get("related_element_index"),
-            allowed_fields,
-        )
-        _grant_issue_permission(
-            run_permissions,
-            issue.get("element_type"),
-            issue.get("element_index"),
-            allowed_run_fields,
-        )
-        _grant_issue_permission(
-            run_permissions,
-            issue.get("related_element_type"),
-            issue.get("related_element_index"),
-            allowed_run_fields,
-        )
+        # 이슈 대상 요소와 관련 요소 모두에 같은 권한을 부여한다.
+        for type_key, index_key in (
+            ("element_type", "element_index"),
+            ("related_element_type", "related_element_index"),
+        ):
+            element_type = issue.get(type_key)
+            element_index = issue.get(index_key)
+            _grant_issue_permission(
+                field_permissions, element_type, element_index, allowed_fields
+            )
+            _grant_issue_permission(
+                run_permissions, element_type, element_index, allowed_run_fields
+            )
     return field_permissions, run_permissions, issue_types
 
 
@@ -287,18 +279,10 @@ def _replace_run(
     return updated
 
 
-def _validate_element_value(field_name: str, value) -> None:
+def _validate_element_value(field_name: str, value: object) -> None:
     """시각 patch 값의 기본 타입과 허용 집합을 검증한다."""
-    numeric = (
-        _GEOMETRY_FIELDS
-        | _PADDING_FIELDS
-        | {
-            "line_spacing_pt",
-            "text_size_pt",
-        }
-    )
     if (
-        field_name in numeric
+        field_name in _NUMERIC_FIELDS
         and value is not None
         and (isinstance(value, bool) or not isinstance(value, (int, float)))
     ):
@@ -374,10 +358,11 @@ def _apply_visual_patch(
 
 def _grant_issue_permission(
     permissions: dict[tuple[str, int], set[str]],
-    element_type,
-    element_index,
+    element_type: object,
+    element_index: object,
     allowed: set[str],
 ) -> None:
+    """유효한 (요소 종류, 인덱스) 대상에만 허용 필드를 누적한다."""
     if element_type not in {"textbox", "shape"} or not isinstance(element_index, int):
         return
     permissions.setdefault((element_type, element_index), set()).update(allowed)

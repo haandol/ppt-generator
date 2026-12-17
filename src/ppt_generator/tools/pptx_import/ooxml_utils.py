@@ -1,6 +1,6 @@
 """OOXML 상수 매핑 및 유틸리티 모듈.
 
-MSO_SHAPE 역매핑 테이블, 화살표 도형 집합, custGeom → SVG 변환 등
+MSO_SHAPE 역매핑 테이블, custGeom → SVG 변환 등
 PPTX 임포트에 필요한 OOXML 관련 상수와 유틸리티를 제공한다.
 """
 
@@ -48,16 +48,6 @@ SHAPE_TYPE_REVERSE_MAP = {
     MSO_SHAPE.FLOWCHART_PROCESS: "flowchart_process",
     MSO_SHAPE.FLOWCHART_DECISION: "flowchart_decision",
     MSO_SHAPE.FLOWCHART_TERMINATOR: "flowchart_terminator",
-}
-
-# 매핑되지 않은 화살표 계열 도형 (rectangle로 폴백)
-ARROW_SHAPE_TYPES = {
-    MSO_SHAPE.LEFT_RIGHT_ARROW,
-    MSO_SHAPE.UP_DOWN_ARROW,
-    MSO_SHAPE.BENT_ARROW,
-    MSO_SHAPE.NOTCHED_RIGHT_ARROW,
-    MSO_SHAPE.STRIPED_RIGHT_ARROW,
-    MSO_SHAPE.BLOCK_ARC,
 }
 
 # 모노스페이스 폰트 감지용 패턴

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ppt_generator.interfaces.constants import PROJECT_IMAGES_DIR, PROJECT_SLIDES_DIR
 from ppt_generator.interfaces.schemas import PptxImage
+from ppt_generator.tools.project.slide_file_store import slide_filename
 
 logger = logging.getLogger(__name__)
 
@@ -18,10 +19,10 @@ class HtmlStore:
     @staticmethod
     def _slide_html_filename(index: int) -> str:
         """0-based 인덱스를 slide_01.html 형식 파일명으로 변환."""
-        return f"slide_{index + 1:02d}.html"
+        return slide_filename(index, ".html")
 
     @staticmethod
-    def _image_filename(slide_index: int, image_index: int) -> str:
+    def image_filename(slide_index: int, image_index: int) -> str:
         """이미지 파일명 생성: slide_01_img_01.png"""
         return f"slide_{slide_index + 1:02d}_img_{image_index + 1:02d}.png"
 
@@ -87,7 +88,7 @@ class HtmlStore:
             if not img.image_bytes:
                 srcs.append("")
                 continue
-            fname = self._image_filename(slide_index, i)
+            fname = self.image_filename(slide_index, i)
             (images_dir / fname).write_bytes(img.image_bytes)
             srcs.append(f"images/{fname}")
         return srcs
@@ -102,7 +103,7 @@ class HtmlStore:
         images_dir = project_dir / PROJECT_IMAGES_DIR
         srcs: list[str] = []
         for i in range(image_count):
-            fname = self._image_filename(slide_index, i)
+            fname = self.image_filename(slide_index, i)
             if (images_dir / fname).exists():
                 srcs.append(f"images/{fname}")
             else:
@@ -176,19 +177,23 @@ class HtmlStore:
 
     # --- 이미지 파일 재번호/시프트/이동 ---
 
+    @staticmethod
+    def _slide_image_files(images_dir: Path, slide_index: int) -> list[Path]:
+        """특정 슬라이드의 이미지 파일(slide_NN_img_*)을 정렬해 반환한다."""
+        return sorted(images_dir.glob(f"slide_{slide_index + 1:02d}_img_*"))
+
     def _collect_slide_images(
         self,
         images_dir: Path,
         slide_index: int,
     ) -> list[tuple[str, bytes]]:
         """특정 슬라이드의 이미지 파일들을 (파일명, 바이트) 리스트로 수집한다."""
-        prefix = f"slide_{slide_index + 1:02d}_img_"
-        result: list[tuple[str, bytes]] = []
         if not images_dir.exists():
-            return result
-        for f in sorted(images_dir.glob(f"{prefix}*")):
-            result.append((f.name, f.read_bytes()))
-        return result
+            return []
+        return [
+            (f.name, f.read_bytes())
+            for f in self._slide_image_files(images_dir, slide_index)
+        ]
 
     def _write_slide_images(
         self,
@@ -198,7 +203,7 @@ class HtmlStore:
     ) -> None:
         """수집한 이미지 데이터를 새 슬라이드 인덱스로 재작성한다."""
         for img_idx, (_old_name, data) in enumerate(image_data):
-            fname = self._image_filename(slide_index, img_idx)
+            fname = self.image_filename(slide_index, img_idx)
             (images_dir / fname).write_bytes(data)
 
     def delete_slide_images(
@@ -213,7 +218,7 @@ class HtmlStore:
             return
 
         # 1) 삭제 대상 슬라이드의 이미지 삭제
-        for f in sorted(images_dir.glob(f"slide_{index + 1:02d}_img_*")):
+        for f in self._slide_image_files(images_dir, index):
             f.unlink()
 
         # 2) 삭제 위치 이후 슬라이드들의 이미지를 수집
@@ -222,7 +227,7 @@ class HtmlStore:
             imgs = self._collect_slide_images(images_dir, i)
             if imgs:
                 collected.append((i, imgs))
-                for f in sorted(images_dir.glob(f"slide_{i + 1:02d}_img_*")):
+                for f in self._slide_image_files(images_dir, i):
                     f.unlink()
 
         # 3) 한 칸 앞으로 재작성
@@ -244,7 +249,7 @@ class HtmlStore:
         for i in range(slide_count - 1, insert_index - 1, -1):
             imgs = self._collect_slide_images(images_dir, i)
             if imgs:
-                for f in sorted(images_dir.glob(f"slide_{i + 1:02d}_img_*")):
+                for f in self._slide_image_files(images_dir, i):
                     f.unlink()
                 self._write_slide_images(images_dir, i + 1, imgs)
 

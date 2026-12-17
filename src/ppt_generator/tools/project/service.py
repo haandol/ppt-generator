@@ -5,6 +5,7 @@ import logging
 import re
 import shutil
 import uuid
+from dataclasses import asdict, fields, replace
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -216,8 +217,6 @@ class ProjectService:
 
     def renumber_design_spec_image_srcs(self, project_dir: Path) -> None:
         """모든 슬라이드의 design spec images[].src를 현재 슬라이드 인덱스에 맞게 재번호한다."""
-        from dataclasses import replace as _replace
-
         spec = self.load_design_spec(project_dir)
         changed = False
         for idx, slide in enumerate(spec.slides):
@@ -227,14 +226,14 @@ class ProjectService:
                 if not img.src:
                     new_images.append(img)
                     continue
-                expected_src = f"images/{self._html_store._image_filename(idx, img_i)}"
+                expected_src = f"images/{HtmlStore.image_filename(idx, img_i)}"
                 if img.src != expected_src:
-                    new_images.append(_replace(img, src=expected_src))
+                    new_images.append(replace(img, src=expected_src))
                     slide_changed = True
                 else:
                     new_images.append(img)
             if slide_changed:
-                updated_slide = _replace(slide, images=new_images)
+                updated_slide = replace(slide, images=new_images)
                 self.save_design_spec_slide(project_dir, idx, updated_slide)
                 changed = True
         if changed:
@@ -371,20 +370,9 @@ class ProjectService:
 
     def save_metadata(self, project_dir: Path, metadata: ProjectMetadata) -> None:
         self._ensure_dir(project_dir)
-        data = {
-            "topic": metadata.topic,
-            "num_slides": metadata.num_slides,
-            "steps_completed": metadata.steps_completed,
-            "audience_type": metadata.audience_type,
-            "presentation_minutes": metadata.presentation_minutes,
-            "purpose": metadata.purpose,
-            "source": metadata.source,
-            "presenter_name": metadata.presenter_name,
-            "presenter_title": metadata.presenter_title,
-            "presenter_org": metadata.presenter_org,
-        }
         (project_dir / "project.json").write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+            json.dumps(asdict(metadata), ensure_ascii=False, indent=2),
+            encoding="utf-8",
         )
         logger.info("project.json 저장 완료: %s", project_dir)
 
@@ -399,12 +387,11 @@ class ProjectService:
         with self._metadata_lock:
             actual_count = self.get_design_spec_slide_count(project_dir)
             metadata = self.load_metadata(project_dir)
-            if metadata.num_slides != actual_count:
+            previous_count = metadata.num_slides
+            if previous_count != actual_count:
                 metadata.num_slides = actual_count
                 self.save_metadata(project_dir, metadata)
-                logger.info(
-                    "num_slides 동기화: %d → %d", metadata.num_slides, actual_count
-                )
+                logger.info("num_slides 동기화: %d → %d", previous_count, actual_count)
 
     def load_metadata(self, project_dir: Path) -> ProjectMetadata:
         path = project_dir / "project.json"
@@ -413,19 +400,11 @@ class ProjectService:
                 raise FileNotFoundError(
                     f"프로젝트 디렉토리가 존재하지 않습니다: {project_dir}"
                 )
-            return ProjectMetadata(topic="", num_slides=0, steps_completed={})
+            return ProjectMetadata()
         data = json.loads(path.read_text(encoding="utf-8"))
+        # 누락된 키는 ProjectMetadata 기본값을, 알 수 없는 키는 무시한다.
         return ProjectMetadata(
-            topic=data.get("topic", ""),
-            num_slides=data.get("num_slides", 0),
-            steps_completed=data.get("steps_completed", {}),
-            audience_type=data.get("audience_type", "general"),
-            presentation_minutes=data.get("presentation_minutes", 15),
-            purpose=data.get("purpose", ""),
-            source=data.get("source", "generated"),
-            presenter_name=data.get("presenter_name", ""),
-            presenter_title=data.get("presenter_title", ""),
-            presenter_org=data.get("presenter_org", ""),
+            **{f.name: data[f.name] for f in fields(ProjectMetadata) if f.name in data}
         )
 
     # --- 프로젝트 목록 ---
@@ -451,7 +430,7 @@ class ProjectService:
                 created_at = datetime.fromtimestamp(
                     created_ts, tz=timezone.utc
                 ).isoformat()
-            except Exception:
+            except (OSError, ValueError, OverflowError):
                 logger.warning("프로젝트 메타데이터 로드 실패, 건너뜀: %s", child)
                 continue
 

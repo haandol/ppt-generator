@@ -242,6 +242,64 @@ class TestSaveMetadataAndUpdateStep:
         assert loaded.audience_type == "general"
         assert loaded.presentation_minutes == 15
 
+    def test_metadata_file_layout_and_full_roundtrip(
+        self, project_service: ProjectService, project_dir: Path
+    ) -> None:
+        """project.json 은 모든 메타데이터 필드를 고정 순서로 저장하고 그대로 복원한다."""
+        meta = ProjectMetadata(
+            topic="전체 필드",
+            num_slides=7,
+            steps_completed={"outline": "2025-01-01T00:00:00+00:00"},
+            audience_type="executive",
+            presentation_minutes=30,
+            purpose="decide",
+            source="imported",
+            presenter_name="홍길동",
+            presenter_title="Architect",
+            presenter_org="Org",
+        )
+        project_service.save_metadata(project_dir, meta)
+
+        saved = json.loads((project_dir / "project.json").read_text(encoding="utf-8"))
+        assert list(saved) == [
+            "topic",
+            "num_slides",
+            "steps_completed",
+            "audience_type",
+            "presentation_minutes",
+            "purpose",
+            "source",
+            "presenter_name",
+            "presenter_title",
+            "presenter_org",
+        ]
+        assert project_service.load_metadata(project_dir) == meta
+
+    def test_load_metadata_ignores_unknown_keys(
+        self, project_service: ProjectService, project_dir: Path
+    ) -> None:
+        data = {"topic": "확장 키", "num_slides": 1, "future_field": True}
+        (project_dir / "project.json").write_text(
+            json.dumps(data, ensure_ascii=False), encoding="utf-8"
+        )
+
+        loaded = project_service.load_metadata(project_dir)
+        assert loaded == ProjectMetadata(topic="확장 키", num_slides=1)
+
+    def test_sync_num_slides_logs_previous_count(
+        self,
+        project_service: ProjectService,
+        project_dir: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        project_service.save_design_spec(project_dir, _make_design_spec(2))
+
+        with caplog.at_level("INFO", logger="ppt_generator.tools.project.service"):
+            project_service.sync_num_slides(project_dir)
+
+        assert project_service.load_metadata(project_dir).num_slides == 2
+        assert "num_slides 동기화: 3 → 2" in caplog.text
+
     def test_update_step(
         self, project_service: ProjectService, project_dir: Path
     ) -> None:

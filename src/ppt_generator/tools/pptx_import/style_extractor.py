@@ -11,9 +11,14 @@ import logging
 from pptx.oxml.ns import qn
 
 from ppt_generator.interfaces.schemas import PptxGradientStop, PptxLinearGradient
-from ppt_generator.tools.pptx_import.theme_resolver import resolve_scheme_color
+from ppt_generator.tools.pptx_import.theme_resolver import (
+    resolve_color_choice,
+    resolve_scheme_color,
+)
 
 logger = logging.getLogger(__name__)
+
+_EMU_PER_PT = 12700  # a:ln@w(EMU) → pt
 
 
 class StyleExtractorMixin:
@@ -27,13 +32,7 @@ class StyleExtractorMixin:
 
     def _resolve_gradient_stop_color(self, stop) -> str | None:
         """gradient stop의 직접 RGB 또는 테마 색상을 해석한다."""
-        srgb = stop.find(qn("a:srgbClr"))
-        if srgb is not None and srgb.get("val"):
-            return f"#{srgb.get('val')}"
-        scheme = stop.find(qn("a:schemeClr"))
-        if scheme is not None:
-            return resolve_scheme_color(scheme, self._theme_color_map)
-        return None
+        return resolve_color_choice(stop, self._theme_color_map)
 
     def _extract_fill_gradient(self, shape) -> PptxLinearGradient | None:
         """도형의 선형 그라데이션 stop과 OOXML 방향을 추출한다."""
@@ -71,23 +70,6 @@ class StyleExtractorMixin:
         except Exception:
             logger.debug("linear gradient 추출 실패", exc_info=True)
             return None
-
-    def _resolve_color_from_xml(self, fill_element) -> str | None:
-        """XML 요소에서 색상을 추출. srgbClr 우선, schemeClr 폴백."""
-        if fill_element is None:
-            return None
-        solid = fill_element.find(qn("a:solidFill"))
-        if solid is None:
-            return None
-        srgb = solid.find(qn("a:srgbClr"))
-        if srgb is not None:
-            val = srgb.get("val")
-            if val:
-                return f"#{val}"
-        scheme = solid.find(qn("a:schemeClr"))
-        if scheme is not None:
-            return resolve_scheme_color(scheme, self._theme_color_map)
-        return None
 
     def _color_from_grad_first_stop(self, container) -> str | None:
         """container(a:ln 또는 spPr) 안의 a:gradFill 첫 gradient stop 색을 근사.
@@ -174,7 +156,7 @@ class StyleExtractorMixin:
                         border_color = grad_color
                         w_attr = ln.get("w")
                         if w_attr is not None:
-                            border_width = round(int(w_attr) / 12700, 1)
+                            border_width = round(int(w_attr) / _EMU_PER_PT, 1)
         except Exception:
             logger.debug("line noFill/gradFill 확인 실패", exc_info=True)
         # python-pptx API로 시도 (그라데이션에서 이미 색을 잡았으면 건너뜀 —
@@ -214,7 +196,7 @@ class StyleExtractorMixin:
                         if border_width is None:
                             w_attr = ln.get("w")
                             if w_attr is not None:
-                                border_width = round(int(w_attr) / 12700, 1)  # EMU → pt
+                                border_width = round(int(w_attr) / _EMU_PER_PT, 1)
             except Exception:
                 logger.debug("line style XML 파싱 실패", exc_info=True)
         # p:style/a:lnRef 폴백 (테마 스타일 참조 도형)
@@ -246,7 +228,7 @@ class StyleExtractorMixin:
                     prst = ln.find(qn("a:prstDash"))
                     if prst is not None:
                         val = prst.get("val", "")
-                        if "dash" in val.lower() or "Dash" in val:
+                        if "dash" in val.lower():
                             return "dash"
                         if "dot" in val.lower():
                             return "dot"

@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
@@ -14,6 +15,7 @@ from ppt_generator.interfaces.spec_utils import lint_design_spec
 from ppt_generator.interfaces.spec_utils.contrast_utils import (
     _hex_to_relative_luminance,
 )
+from ppt_generator.tools.design.design_doc_md import render_design_doc_md
 from ppt_generator.tools.design.summary import extract_design_summary
 from ppt_generator.tools.pptx_import.service import ImportService
 from ppt_generator.tools.project.service import ProjectService
@@ -40,7 +42,7 @@ def run_import_pptx(
 
     # 메타데이터 저장
     metadata = ProjectMetadata(
-        topic=f"Imported from {file_path.split('/')[-1] if '/' in file_path else file_path}",
+        topic=f"Imported from {file_path.rsplit('/', 1)[-1]}",
         num_slides=len(design_spec.slides),
         source="imported",
     )
@@ -48,30 +50,9 @@ def run_import_pptx(
     project_service.update_step(project_dir, "import")
     project_service.update_step(project_dir, "design_spec")
 
-    # 이미지 파일 저장 (image_bytes → PNG) 및 src 설정
-    slide_image_srcs: list[list[str]] = []
-    updated_slides: list[PptxSlideSpec] = []
-    for idx, slide in enumerate(design_spec.slides):
-        srcs = project_service.save_slide_images(project_dir, idx, slide.images)
-        slide_image_srcs.append(srcs)
-        # 각 이미지에 src 경로 설정
-        new_images = [
-            replace(img, src=src) if src else img
-            for img, src in zip(slide.images, srcs)
-        ]
-        # 배경 이미지 저장
-        bg_src = project_service.save_slide_bg_image(
-            project_dir, idx, slide.background_image_bytes
-        )
-        updated_slides.append(
-            replace(
-                slide,
-                images=new_images,
-                background_image_src=bg_src,
-                background_image_bytes=b"",
-            )
-        )
-    design_spec = DesignSpec(slides=updated_slides)
+    design_spec, slide_image_srcs = _persist_slide_images(
+        project_service, project_dir, design_spec
+    )
     lint_result = lint_design_spec(design_spec.slides, profile="import")
     lint_payload = lint_result.to_dict()
     lint_payload["profile"] = "import"
@@ -79,24 +60,11 @@ def run_import_pptx(
     # src가 포함된 design_spec 재저장
     project_service.save_design_spec(project_dir, design_spec)
 
-    # 기존 슬라이드에서 design_summary 추출 (테마 일관성 유지용)
-    ref_slide = next(
-        (s for s in design_spec.slides if s.slide_type == "content"),
-        design_spec.slides[1]
-        if len(design_spec.slides) >= 2
-        else design_spec.slides[0],
-    )
-    design_summary = extract_design_summary(ref_slide)
-    bg_color = design_summary.get("background_color")
-    design_summary["color_theme"] = (
-        "light" if bg_color and _hex_to_relative_luminance(bg_color) >= 0.5 else "dark"
-    )
+    design_summary = _imported_design_summary(design_spec)
     project_service.save_design_summary(project_dir, design_summary)
 
     # DESIGN.md 초안 자동 생성 — imported 프로젝트도 디자인 의도를
     # 사람이 편집할 수 있게 한다.
-    from ppt_generator.tools.design.design_doc_md import render_design_doc_md
-
     project_service.save_design_doc_md(
         project_dir, render_design_doc_md(design_summary)
     )
@@ -127,6 +95,57 @@ def run_import_pptx(
         result["warnings"] = warnings
 
     return result
+
+
+def _persist_slide_images(
+    project_service: ProjectService,
+    project_dir: Path,
+    design_spec: DesignSpec,
+) -> tuple[DesignSpec, list[list[str]]]:
+    """슬라이드 이미지·배경 바이트를 파일로 저장하고 src 가 채워진 spec 을 반환한다.
+
+    Returns:
+        (src 가 설정되고 배경 바이트가 비워진 DesignSpec, 슬라이드별 이미지 src 목록).
+    """
+    slide_image_srcs: list[list[str]] = []
+    updated_slides: list[PptxSlideSpec] = []
+    for idx, slide in enumerate(design_spec.slides):
+        srcs = project_service.save_slide_images(project_dir, idx, slide.images)
+        slide_image_srcs.append(srcs)
+        new_images = [
+            replace(img, src=src) if src else img
+            for img, src in zip(slide.images, srcs)
+        ]
+        bg_src = project_service.save_slide_bg_image(
+            project_dir, idx, slide.background_image_bytes
+        )
+        updated_slides.append(
+            replace(
+                slide,
+                images=new_images,
+                background_image_src=bg_src,
+                background_image_bytes=b"",
+            )
+        )
+    return DesignSpec(slides=updated_slides), slide_image_srcs
+
+
+def _imported_design_summary(design_spec: DesignSpec) -> dict:
+    """대표 슬라이드에서 design_summary 를 추출하고 배경 밝기로 color_theme 을 정한다.
+
+    대표 슬라이드는 첫 content 슬라이드, 없으면 2번째(없으면 1번째) 슬라이드다.
+    """
+    slides = design_spec.slides
+    ref_slide = next(
+        (s for s in slides if s.slide_type == "content"),
+        slides[1] if len(slides) >= 2 else slides[0],
+    )
+    design_summary = extract_design_summary(ref_slide)
+    bg_color = design_summary.get("background_color")
+    design_summary["color_theme"] = (
+        "light" if bg_color and _hex_to_relative_luminance(bg_color) >= 0.5 else "dark"
+    )
+    return design_summary
 
 
 def register_pptx_import_tools(

@@ -7,7 +7,6 @@ paragraph, run, 불릿 레벨, 정렬, 줄간격, 수직 정렬 등의 추출 �
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
 
 from pptx.oxml.ns import qn
 
@@ -32,10 +31,17 @@ from ppt_generator.tools.pptx_import.theme_resolver import (
     extract_props_from_rpr,
 )
 
-if TYPE_CHECKING:
-    pass
-
 logger = logging.getLogger(__name__)
+
+# 테마 major(제목) 폰트를 우선 상속하는 placeholder type (TITLE, CENTER_TITLE, 변형 TITLE)
+_TITLE_PLACEHOLDER_TYPES = (1, 3, 15)
+
+
+def _tx_style_name(placeholder_type: int | None) -> str:
+    """placeholder type → master txStyles 이름. 매핑이 없으면 otherStyle."""
+    if placeholder_type is None:
+        return "otherStyle"
+    return PH_TYPE_TO_TXSTYLE.get(placeholder_type, "otherStyle")
 
 
 class TextExtractorMixin:
@@ -147,21 +153,29 @@ class TextExtractorMixin:
                 if local is not None:
                     return local
 
-        style_name = (
-            PH_TYPE_TO_TXSTYLE.get(placeholder_type, "otherStyle")
-            if placeholder_type is not None
-            else "otherStyle"
-        )
-        inherited_props = (
-            self._layout_def_rpr.get(placeholder_idx, {}).get(level)
-            if placeholder_idx is not None
-            else None,
-            self._master_tx_styles.get(style_name, {}).get(level),
-        )
-        for props in inherited_props:
+        for props in self._inherited_level_props(
+            placeholder_type, placeholder_idx, level
+        ):
             if props is not None and props.default_tab_size_px is not None:
                 return props.default_tab_size_px
         return None
+
+    def _inherited_level_props(
+        self,
+        placeholder_type: int | None,
+        placeholder_idx: int | None,
+        level: int,
+    ) -> tuple[DefaultRunProps | None, DefaultRunProps | None]:
+        """(layout placeholder, master txStyle) 순의 레벨별 상속 서식을 반환한다."""
+        layout_props = (
+            self._layout_def_rpr.get(placeholder_idx, {}).get(level)
+            if placeholder_idx is not None
+            else None
+        )
+        master_props = self._master_tx_styles.get(
+            _tx_style_name(placeholder_type), {}
+        ).get(level)
+        return layout_props, master_props
 
     def _extract_paragraph_spacing(
         self,
@@ -204,7 +218,10 @@ class TextExtractorMixin:
         placeholder_idx: int | None,
         bullet_level: int,
     ) -> DefaultRunProps:
-        """OOXML 상속 체인에서 paragraph → layout → master 순으로 기본 서식을 resolve."""
+        """OOXML 상속 체인에서 paragraph → layout → master 순으로 기본 서식을 resolve.
+
+        각 속성은 체인에서 처음 발견된(None 이 아닌) 값을 사용한다.
+        """
         font_size: int | None = None
         color: str | None = None
         bold: bool | None = None
@@ -212,49 +229,26 @@ class TextExtractorMixin:
 
         # 1) paragraph a:pPr > a:defRPr
         pPr = paragraph._p.find(qn("a:pPr"))
-        if pPr is not None:
-            def_rPr = pPr.find(qn("a:defRPr"))
-            para_props = extract_props_from_rpr(def_rPr, self._theme_color_map)
-            if para_props.font_size_pt is not None:
-                font_size = para_props.font_size_pt
-            if para_props.color is not None:
-                color = para_props.color
-            if para_props.bold is not None:
-                bold = para_props.bold
-            if para_props.font_name is not None:
-                font_name = para_props.font_name
-
-        # 2) layout placeholder lstStyle > lvlNpPr > defRPr
-        if placeholder_idx is not None and placeholder_idx in self._layout_def_rpr:
-            layout_levels = self._layout_def_rpr[placeholder_idx]
-            layout_props = layout_levels.get(bullet_level)
-            if layout_props is not None:
-                if font_size is None and layout_props.font_size_pt is not None:
-                    font_size = layout_props.font_size_pt
-                if color is None and layout_props.color is not None:
-                    color = layout_props.color
-                if bold is None and layout_props.bold is not None:
-                    bold = layout_props.bold
-                if font_name is None and layout_props.font_name is not None:
-                    font_name = layout_props.font_name
-
-        # 3) master p:txStyles > titleStyle/bodyStyle/otherStyle > lvlNpPr > defRPr
-        style_name = (
-            PH_TYPE_TO_TXSTYLE.get(placeholder_type, "otherStyle")
-            if placeholder_type is not None
-            else "otherStyle"
+        para_props = (
+            extract_props_from_rpr(pPr.find(qn("a:defRPr")), self._theme_color_map)
+            if pPr is not None
+            else None
         )
-        master_levels = self._master_tx_styles.get(style_name, {})
-        master_props = master_levels.get(bullet_level)
-        if master_props is not None:
-            if font_size is None and master_props.font_size_pt is not None:
-                font_size = master_props.font_size_pt
-            if color is None and master_props.color is not None:
-                color = master_props.color
-            if bold is None and master_props.bold is not None:
-                bold = master_props.bold
-            if font_name is None and master_props.font_name is not None:
-                font_name = master_props.font_name
+        # 2) layout placeholder lstStyle, 3) master txStyles (lvlNpPr > defRPr)
+        layout_props, master_props = self._inherited_level_props(
+            placeholder_type, placeholder_idx, bullet_level
+        )
+        for props in (para_props, layout_props, master_props):
+            if props is None:
+                continue
+            if font_size is None:
+                font_size = props.font_size_pt
+            if color is None:
+                color = props.color
+            if bold is None:
+                bold = props.bold
+            if font_name is None:
+                font_name = props.font_name
 
         return DefaultRunProps(
             font_size_pt=font_size, color=color, bold=bold, font_name=font_name
@@ -347,7 +341,7 @@ class TextExtractorMixin:
             font_name = font.name or inherited.font_name
             if not font_name:
                 theme_fonts = getattr(self, "_theme_fonts", {})
-                if placeholder_type in (1, 3, 15):
+                if placeholder_type in _TITLE_PLACEHOLDER_TYPES:
                     font_name = theme_fonts.get("major") or theme_fonts.get("minor")
                 else:
                     font_name = theme_fonts.get("minor") or theme_fonts.get("major")
@@ -569,17 +563,7 @@ class TextExtractorMixin:
         placeholder_idx: int | None,
     ) -> float | None:
         """layout lstStyle → master txStyle 상속 체인에서 레벨 0 lnSpc 를 pt 로 해석."""
-        for props in (
-            self._layout_def_rpr.get(placeholder_idx, {}).get(0)
-            if placeholder_idx is not None
-            else None,
-            self._master_tx_styles.get(
-                PH_TYPE_TO_TXSTYLE.get(placeholder_type, "otherStyle")
-                if placeholder_type is not None
-                else "otherStyle",
-                {},
-            ).get(0),
-        ):
+        for props in self._inherited_level_props(placeholder_type, placeholder_idx, 0):
             if props is None:
                 continue
             if props.line_spacing_pt is not None:

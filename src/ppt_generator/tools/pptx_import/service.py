@@ -5,15 +5,11 @@ from __future__ import annotations
 import logging
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from pptx import Presentation
 
 from ppt_generator.interfaces.schemas import DesignSpec, PptxSlideSpec
 from ppt_generator.tools.pptx_import.slide_reader import SlideReader
-
-if TYPE_CHECKING:
-    pass
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +42,11 @@ class ImportService:
         return self._convert(prs)
 
     def _convert(self, prs: Presentation) -> tuple[DesignSpec, list[str]]:
-        """Presentation 객체 → DesignSpec 변환."""
+        """Presentation 객체 → DesignSpec 변환.
+
+        슬라이드 단위 경고는 SlideReader 가 로그로 남기므로, 반환 warnings 는
+        현재 항상 빈 리스트다 (응답 계약 유지를 위해 자리를 남겨 둔다).
+        """
         scale_x, scale_y = SlideReader.compute_scale(prs)
         reader = SlideReader(scale_x=scale_x, scale_y=scale_y, presentation=prs)
 
@@ -61,7 +61,6 @@ class ImportService:
             reader.set_default_bg_color(ref_spec.background_color)
 
         slides: list[PptxSlideSpec] = []
-        warnings: list[str] = []
 
         for idx, slide in enumerate(prs.slides):
             spec = reader.read_slide(slide, idx, total_slides)
@@ -76,14 +75,5 @@ class ImportService:
                 len(spec.images),
             )
 
-        design_spec = DesignSpec(slides=slides)
-        if warnings:
-            logger.warning(
-                "PPTX import produced %d warning(s) across %d slides",
-                len(warnings),
-                total_slides,
-            )
-            for w in warnings:
-                logger.warning("PPTX import warning: %s", w)
         logger.info("PPTX 임포트 완료: %d 슬라이드", total_slides)
-        return design_spec, warnings
+        return DesignSpec(slides=slides), []

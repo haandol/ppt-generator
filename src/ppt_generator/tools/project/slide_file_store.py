@@ -8,15 +8,14 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 
-def slide_filename(index: int) -> str:
-    """0-based 인덱스를 slide_01.json 형식 파일명으로 변환."""
-    return f"slide_{index + 1:02d}.json"
+def slide_filename(index: int, ext: str = ".json") -> str:
+    """0-based 인덱스를 slide_01.json(또는 지정 확장자) 형식 파일명으로 변환."""
+    return f"slide_{index + 1:02d}{ext}"
 
 
 def sorted_slide_files(directory: Path, ext: str = ".json") -> list[Path]:
@@ -52,13 +51,12 @@ def insert_slide_file(
     if index < 0 or index > count:
         index = count
     # 뒤에서부터 한 칸씩 밀기
-    name_fn = _make_filename_fn(ext)
     for i in range(count - 1, index - 1, -1):
-        old_name = directory / name_fn(i)
-        new_name = directory / name_fn(i + 1)
+        old_name = directory / slide_filename(i, ext)
+        new_name = directory / slide_filename(i + 1, ext)
         old_name.rename(new_name)
     # 새 파일 작성
-    (directory / name_fn(index)).write_text(content, encoding="utf-8")
+    (directory / slide_filename(index, ext)).write_text(content, encoding="utf-8")
     if ext == ".json":
         _renumber_files(directory, ext)
 
@@ -81,9 +79,8 @@ def move_slide_file(
     contents = [f.read_text(encoding="utf-8") for f in files]
     item = contents.pop(from_idx)
     contents.insert(to_idx, item)
-    name_fn = _make_filename_fn(ext)
     for i, content in enumerate(contents):
-        (directory / name_fn(i)).write_text(content, encoding="utf-8")
+        (directory / slide_filename(i, ext)).write_text(content, encoding="utf-8")
     if ext == ".json":
         _renumber_files(directory, ext)
 
@@ -96,17 +93,9 @@ def renumber_dir(directory: Path) -> None:
 # --- internal ---
 
 
-def _make_filename_fn(ext: str) -> Callable[[int], str]:
-    """확장자에 맞는 파일명 생성 함수를 반환."""
-    if ext == ".html":
-        return lambda i: f"slide_{i + 1:02d}.html"
-    return lambda i: f"slide_{i + 1:02d}.json"
-
-
 def _renumber_files(directory: Path, ext: str) -> None:
     """파일명 재번호. JSON이면 slide_index도 갱신."""
     files = sorted_slide_files(directory, ext)
-    name_fn = _make_filename_fn(ext)
     # 1) 임시 이름으로 rename (파일명 충돌 방지)
     tmp_pairs: list[tuple[Path, int]] = []
     for i, f in enumerate(files):
@@ -115,7 +104,7 @@ def _renumber_files(directory: Path, ext: str) -> None:
         tmp_pairs.append((tmp, i))
     # 2) 최종 이름으로 rename
     for tmp, i in tmp_pairs:
-        target = directory / name_fn(i)
+        target = directory / slide_filename(i, ext)
         if ext == ".json":
             data = json.loads(tmp.read_text(encoding="utf-8"))
             data["slide_index"] = i

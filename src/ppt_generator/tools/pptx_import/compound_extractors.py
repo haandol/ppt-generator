@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
+from typing import Any
 
 from pptx.oxml.ns import qn
 
@@ -26,12 +27,12 @@ class CompoundExtractorMixin:
     """
 
     # 타입 힌트 (실제 구현은 SlideReader/다른 mixin에서 제공)
-    _emu_to_px_x: any
-    _emu_to_px_y: any
-    _emu_to_px_x_precise: any
-    _emu_to_px_y_precise: any
-    _extract_paragraphs: any
-    _extract_shape: any
+    _emu_to_px_x: Any
+    _emu_to_px_y: Any
+    _emu_to_px_x_precise: Any
+    _emu_to_px_y_precise: Any
+    _extract_paragraphs: Any
+    _extract_shape: Any
 
     # ── 그룹 도형 평탄화 ──
 

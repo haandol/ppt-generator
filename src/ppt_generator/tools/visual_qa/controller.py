@@ -74,9 +74,34 @@ def register_visual_qa_tools(
             shutil.copyfile(source, target_path)
         return target_path
 
-    def _spec_fingerprint(spec: PptxSlideSpec) -> str:
-        """명세가 바뀐 뒤 이전 분석으로 수정하지 못하도록 내용을 식별한다."""
-        return slide_spec_fingerprint(spec)
+    def _require_slide_in_range(project_dir: Path, slide_index: int) -> None:
+        """1-based slide_index 가 현재 디자인 스펙 범위 안인지 검증한다."""
+        slide_count = project_service.get_design_spec_slide_count(project_dir)
+        if slide_index > slide_count:
+            raise ValueError(
+                f"Invalid slide_index: {slide_index} (valid range: 1-{slide_count})"
+            )
+
+    def _file_fingerprint(path: Path) -> str:
+        """스크린샷이 바뀐 뒤 이전 분석으로 수정하지 못하도록 내용을 식별한다."""
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def _context_matches(
+        context: dict, kind: str, project_id: str, slide_index: int
+    ) -> bool:
+        """서명 문맥의 종류·버전·대상이 현재 요청과 같은지 확인한다."""
+        return (
+            context.get("kind") == kind
+            and context.get("version") == 1
+            and context.get("project_id") == project_id
+            and context.get("slide_index") == slide_index
+        )
+
+    def _render_options(project_dir: Path) -> tuple[str, str]:
+        """HTML/PPTX 렌더에 쓰는 (color_theme, bg_image_policy)를 읽는다."""
+        design_summary = project_service.load_design_summary(project_dir)
+        color_theme = (design_summary or {}).get("color_theme", "dark")
+        return color_theme, project_service.load_bg_image_policy(project_dir)
 
     def _analysis_snapshot(
         project_dir: Path, spec: PptxSlideSpec, slide_index: int, iteration: int
@@ -84,15 +109,13 @@ def register_visual_qa_tools(
         """분석에서 읽는 명세·의도·이미지를 하나의 검증 문맥으로 묶는다."""
         png_path = _screenshot_path(project_dir, slide_index - 1, iteration)
         return {
-            "spec_fingerprint": _spec_fingerprint(spec),
+            "spec_fingerprint": slide_spec_fingerprint(spec),
             "design_directives": project_service.load_design_directives(
                 project_dir, slide_index
             ),
             "iteration": iteration,
             "screenshot_fingerprint": (
-                hashlib.sha256(png_path.read_bytes()).hexdigest()
-                if png_path.is_file()
-                else None
+                _file_fingerprint(png_path) if png_path.is_file() else None
             ),
         }
 
@@ -161,11 +184,7 @@ def register_visual_qa_tools(
         """
         require_positive_slide_index(slide_index)
         _, project_dir = project_service.resolve_existing_project_dir(project_id)
-        slide_count = project_service.get_design_spec_slide_count(project_dir)
-        if slide_index > slide_count:
-            raise ValueError(
-                f"Invalid slide_index: {slide_index} (valid range: 1-{slide_count})"
-            )
+        _require_slide_in_range(project_dir, slide_index)
         idx = slide_index - 1
         png_path = _screenshot_path(project_dir, idx, iteration)
         if screenshot_path:
@@ -221,24 +240,16 @@ def register_visual_qa_tools(
         """
         require_positive_slide_index(slide_index)
         _, project_dir = project_service.resolve_existing_project_dir(project_id)
-        slide_count = project_service.get_design_spec_slide_count(project_dir)
-        if slide_index > slide_count:
-            raise ValueError(
-                f"Invalid slide_index: {slide_index} (valid range: 1-{slide_count})"
-            )
+        _require_slide_in_range(project_dir, slide_index)
         if not prepared_context:
             raise ValueError(
                 "prepared_context is required; call prepare_visual_qa_analysis "
                 "again and echo its prepared_context"
             )
         context = decode_signed_context(prepared_context, project_dir)
-        if (
-            context.get("kind") != "visual_qa_analysis_prepared"
-            or context.get("version") != 1
-            or context.get("project_id") != project_id
-            or context.get("slide_index") != slide_index
-            or not isinstance(context.get("iteration"), int)
-        ):
+        if not _context_matches(
+            context, "visual_qa_analysis_prepared", project_id, slide_index
+        ) or not isinstance(context.get("iteration"), int):
             raise ValueError("prepared_context does not match analysis request")
         spec = project_service.load_design_spec_slide(project_dir, slide_index - 1)
         snapshot = _analysis_snapshot(
@@ -297,11 +308,7 @@ def register_visual_qa_tools(
         """
         require_positive_slide_index(slide_index)
         _, project_dir = project_service.resolve_existing_project_dir(project_id)
-        slide_count = project_service.get_design_spec_slide_count(project_dir)
-        if slide_index > slide_count:
-            raise ValueError(
-                f"Invalid slide_index: {slide_index} (valid range: 1-{slide_count})"
-            )
+        _require_slide_in_range(project_dir, slide_index)
         idx = slide_index - 1
         png_path = _screenshot_path(project_dir, idx, iteration)
         if not png_path.is_file():
@@ -311,24 +318,18 @@ def register_visual_qa_tools(
         spec = project_service.load_design_spec_slide(project_dir, idx)
         context = decode_signed_context(analysis_context, project_dir)
         if (
-            context.get("kind") != "visual_qa_analysis"
-            or context.get("version") != 1
-            or context.get("project_id") != project_id
-            or context.get("slide_index") != slide_index
+            not _context_matches(context, "visual_qa_analysis", project_id, slide_index)
             or context.get("iteration") != iteration
         ):
             raise ValueError("analysis_context does not match fix request")
-        if context.get("spec_fingerprint") != _spec_fingerprint(spec):
+        if context.get("spec_fingerprint") != slide_spec_fingerprint(spec):
             raise ValueError("Stale analysis_context: slide changed after analysis")
         directives = project_service.load_design_directives(project_dir, slide_index)
         if context.get("design_directives", "") != directives:
             raise ValueError(
                 "Stale analysis_context: design intent changed after analysis"
             )
-        if (
-            context.get("screenshot_fingerprint")
-            != hashlib.sha256(png_path.read_bytes()).hexdigest()
-        ):
+        if context.get("screenshot_fingerprint") != _file_fingerprint(png_path):
             raise ValueError(
                 "Stale analysis_context: screenshot changed after analysis"
             )
@@ -348,7 +349,7 @@ def register_visual_qa_tools(
                 "slide_index": slide_index,
                 "iteration": iteration,
                 "design_directives": directives,
-                "spec_fingerprint": _spec_fingerprint(spec),
+                "spec_fingerprint": slide_spec_fingerprint(spec),
                 "screenshot_fingerprint": context["screenshot_fingerprint"],
                 "issues": issues,
             },
@@ -380,22 +381,13 @@ def register_visual_qa_tools(
         require_positive_slide_index(slide_index)
         _, project_dir = project_service.resolve_existing_project_dir(project_id)
         with project_edit_lock(project_dir):
-            slide_count = project_service.get_design_spec_slide_count(project_dir)
-            if slide_index > slide_count:
-                raise ValueError(
-                    f"Invalid slide_index: {slide_index} (valid range: 1-{slide_count})"
-                )
+            _require_slide_in_range(project_dir, slide_index)
             idx = slide_index - 1
             current_spec = project_service.load_design_spec_slide(project_dir, idx)
             context = decode_signed_context(fix_context, project_dir)
-            if (
-                context.get("kind") != "visual_qa_fix"
-                or context.get("version") != 1
-                or context.get("project_id") != project_id
-                or context.get("slide_index") != slide_index
-            ):
+            if not _context_matches(context, "visual_qa_fix", project_id, slide_index):
                 raise ValueError("fix_context does not match ingest request")
-            if context.get("spec_fingerprint") != _spec_fingerprint(current_spec):
+            if context.get("spec_fingerprint") != slide_spec_fingerprint(current_spec):
                 raise ValueError("Stale fix_context: slide changed after fix prepare")
             if context.get(
                 "design_directives", ""
@@ -438,9 +430,7 @@ def register_visual_qa_tools(
                     ensure_ascii=False,
                 )
 
-            design_summary = project_service.load_design_summary(project_dir)
-            color_theme = (design_summary or {}).get("color_theme", "dark")
-            bg_image_policy = project_service.load_bg_image_policy(project_dir)
+            color_theme, bg_image_policy = _render_options(project_dir)
             html = SlidesService.render_single_slide_html(
                 idx, fixed, color_theme=color_theme, bg_image_policy=bg_image_policy
             )
@@ -483,24 +473,21 @@ def register_visual_qa_tools(
         )
         (project_dir / "slides.html").write_text(container_html, encoding="utf-8")
 
-        design_summary = project_service.load_design_summary(project_dir)
-        color_theme = (design_summary or {}).get("color_theme", "dark")
-        bg_image_policy = project_service.load_bg_image_policy(project_dir)
+        color_theme, bg_image_policy = _render_options(project_dir)
 
         slides_html_path: str | None = None
         pptx_path: str | None = None
         try:
             design_spec = project_service.load_design_spec(project_dir)
             design_spec = project_service.sync_image_paths(project_dir, design_spec)
-            slide_image_srcs: list[list[str]] = []
-            for idx, slide in enumerate(design_spec.slides):
-                if slide.images:
-                    srcs = project_service.get_slide_image_srcs(
-                        project_dir, idx, len(slide.images)
-                    )
-                    slide_image_srcs.append(srcs)
-                else:
-                    slide_image_srcs.append([])
+            slide_image_srcs = [
+                project_service.get_slide_image_srcs(
+                    project_dir, idx, len(slide.images)
+                )
+                if slide.images
+                else []
+                for idx, slide in enumerate(design_spec.slides)
+            ]
             metadata = project_service.load_metadata(project_dir)
             is_imported = "import" in metadata.steps_completed
             response = slides_service.generate_from_design_spec(

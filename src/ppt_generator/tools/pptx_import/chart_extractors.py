@@ -23,7 +23,10 @@ from ppt_generator.interfaces.schemas import (
     PptxShape,
     PptxTextBox,
 )
-from ppt_generator.tools.pptx_import.theme_resolver import resolve_scheme_color
+from ppt_generator.tools.pptx_import.theme_resolver import (
+    resolve_color_choice,
+    resolve_scheme_color,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -188,12 +191,7 @@ class ChartExtractorMixin:
             if gs_lst is not None:
                 first_gs = gs_lst.find(qn("a:gs"))
                 if first_gs is not None:
-                    srgb = first_gs.find(qn("a:srgbClr"))
-                    if srgb is not None and srgb.get("val"):
-                        return f"#{srgb.get('val')}"
-                    scheme = first_gs.find(qn("a:schemeClr"))
-                    if scheme is not None:
-                        return resolve_scheme_color(scheme, self._theme_color_map)
+                    return resolve_color_choice(first_gs, self._theme_color_map)
         return None
 
     def _accent(self, idx: int) -> str:

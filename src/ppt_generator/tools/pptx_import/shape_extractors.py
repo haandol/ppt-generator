@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from io import BytesIO
+from typing import Any
 from xml.etree.ElementTree import fromstring
 
 from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -124,14 +125,15 @@ class ShapeExtractorMixin(CompoundExtractorMixin, ChartExtractorMixin):
     # 타입 힌트 (실제 구현은 SlideReader/다른 mixin에서 제공)
     # _emu_to_px_x, _emu_to_px_y, _extract_paragraphs, _extract_shape는
     # 부모 CompoundExtractorMixin에서 선언
-    _emu_to_px_padding: any
-    _extract_line_spacing: any
-    _line_spacing_is_default: any
-    _extract_vertical_alignment: any
-    _extract_fill_color: any
-    _extract_fill_gradient: any
-    _extract_line_style: any
-    _extract_dash_style_from_shape: any
+    _emu_to_px_padding: Any
+    _extract_line_spacing: Any
+    _line_spacing_is_default: Any
+    _extract_vertical_alignment: Any
+    _extract_autofit: Any
+    _extract_fill_color: Any
+    _extract_fill_gradient: Any
+    _extract_line_style: Any
+    _extract_dash_style_from_shape: Any
 
     # ── Shape 분기 ──
 
@@ -190,7 +192,7 @@ class ShapeExtractorMixin(CompoundExtractorMixin, ChartExtractorMixin):
 
         if shape_type == MSO_SHAPE_TYPE.TEXT_BOX:
             tb = self._extract_textbox(shape)
-            if tb.paragraphs:
+            if tb is not None:
                 textboxes.append(tb)
             return
 
@@ -219,51 +221,38 @@ class ShapeExtractorMixin(CompoundExtractorMixin, ChartExtractorMixin):
             return
 
         if hasattr(shape, "text_frame"):
+            # placeholder 등 텍스트 프레임 보유 도형: layout/master 상속 서식을 따른다.
             ph_type, ph_idx = self._get_placeholder_info(shape)
-            tf = shape.text_frame
-            paragraphs = self._extract_paragraphs(
-                tf,
-                placeholder_type=ph_type,
-                placeholder_idx=ph_idx,
+            tb = self._extract_textbox(
+                shape, placeholder_type=ph_type, placeholder_idx=ph_idx
             )
-            if paragraphs:
-                ph_autofit_mode, ph_autofit_scale = self._extract_autofit(tf)
-                textboxes.append(
-                    PptxTextBox(
-                        left_px=self._emu_to_px_x(shape.left),
-                        top_px=self._emu_to_px_y(shape.top),
-                        width_px=self._emu_to_px_x(shape.width),
-                        height_px=self._emu_to_px_y(shape.height),
-                        paragraphs=paragraphs,
-                        line_spacing_pt=self._extract_line_spacing(
-                            tf,
-                            placeholder_type=ph_type,
-                            placeholder_idx=ph_idx,
-                        ),
-                        line_spacing_is_default=self._line_spacing_is_default(
-                            tf,
-                            placeholder_type=ph_type,
-                            placeholder_idx=ph_idx,
-                        ),
-                        vertical_alignment=self._extract_vertical_alignment(
-                            tf, placeholder_idx=ph_idx
-                        ),
-                        autofit=ph_autofit_mode,
-                        autofit_font_scale=ph_autofit_scale,
-                        padding_left_px=self._emu_to_px_padding(tf.margin_left),
-                        padding_right_px=self._emu_to_px_padding(tf.margin_right),
-                        padding_top_px=self._emu_to_px_padding(tf.margin_top),
-                        padding_bottom_px=self._emu_to_px_padding(tf.margin_bottom),
-                    )
-                )
+            if tb is not None:
+                textboxes.append(tb)
 
     # ── 텍스트박스 추출 ──
 
-    def _extract_textbox(self, shape) -> PptxTextBox:
+    def _extract_textbox(
+        self,
+        shape,
+        placeholder_type: int | None = None,
+        placeholder_idx: int | None = None,
+    ) -> PptxTextBox | None:
+        """텍스트 프레임 → PptxTextBox. 문단이 없으면 None.
+
+        placeholder 정보가 있으면 layout/master 상속 서식을 해석한다.
+        """
         tf = shape.text_frame
-        paragraphs = self._extract_paragraphs(tf)
-        line_spacing = self._extract_line_spacing(tf)
-        vertical_alignment = self._extract_vertical_alignment(tf)
+        paragraphs = self._extract_paragraphs(
+            tf, placeholder_type=placeholder_type, placeholder_idx=placeholder_idx
+        )
+        if not paragraphs:
+            return None
+        line_spacing = self._extract_line_spacing(
+            tf, placeholder_type=placeholder_type, placeholder_idx=placeholder_idx
+        )
+        vertical_alignment = self._extract_vertical_alignment(
+            tf, placeholder_idx=placeholder_idx
+        )
         autofit_mode, autofit_scale = self._extract_autofit(tf)
 
         return PptxTextBox(
@@ -273,7 +262,9 @@ class ShapeExtractorMixin(CompoundExtractorMixin, ChartExtractorMixin):
             height_px=self._emu_to_px_y(shape.height),
             paragraphs=paragraphs,
             line_spacing_pt=line_spacing,
-            line_spacing_is_default=self._line_spacing_is_default(tf),
+            line_spacing_is_default=self._line_spacing_is_default(
+                tf, placeholder_type=placeholder_type, placeholder_idx=placeholder_idx
+            ),
             vertical_alignment=vertical_alignment,
             autofit=autofit_mode,
             autofit_font_scale=autofit_scale,
@@ -577,10 +568,9 @@ class ShapeExtractorMixin(CompoundExtractorMixin, ChartExtractorMixin):
             ]
         else:
             return None
-        pts = [
+        return [
             [1.0 - fx if flip_h else fx, 1.0 - fy if flip_v else fy] for fx, fy in base
         ]
-        return pts
 
     # ── 이미지 추출 ──
 
@@ -609,16 +599,11 @@ class ShapeExtractorMixin(CompoundExtractorMixin, ChartExtractorMixin):
         # prstGeom 으로 이미지 클리핑 모양 추출 → corner_radius 로 표현
         # ellipse=원형(반경=단변/2), roundRect=둥근모서리(고정 반경)
         corner_radius = None
-        try:
-            spPr = shape._element.find(qn("p:spPr"))
-            geom = spPr.find(qn("a:prstGeom")) if spPr is not None else None
-            prst = geom.get("prst") if geom is not None else None
-            if prst == "ellipse":
-                corner_radius = min(width_px, height_px) / 2
-            elif prst == "roundRect":
-                corner_radius = min(width_px, height_px) * 0.08
-        except Exception:
-            logger.debug("이미지 prstGeom 추출 실패", exc_info=True)
+        prst = self._read_prst(shape)
+        if prst == "ellipse":
+            corner_radius = min(width_px, height_px) / 2
+        elif prst == "roundRect":
+            corner_radius = min(width_px, height_px) * 0.08
 
         return PptxImage(
             left_px=self._emu_to_px_x(shape.left),
