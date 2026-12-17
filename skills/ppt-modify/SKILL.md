@@ -7,7 +7,6 @@ description: Edit an existing ppt-generator deck or import a PPTX for editing; c
 
 [공통 핸드셰이크](../_shared/handshake.md)와 [품질·전달](../_shared/quality-and-delivery.md)을
 적용한다. 사용자가 지정한 편집 범위에 맞는 도구를 고르고, 관련 없는 내용을 보존한다.
-이미 요청한 내용 변경을 다시 승인받지 않는다.
 
 ## 편집 범위 선택
 
@@ -40,6 +39,5 @@ prepare_modify_component를 다시 호출한다. 임포트 의미 트리 보완�
 ## 검토와 전달
 
 편집 묶음을 마친 뒤 영향받은 노트·인접 전환을 확인하고 변경 슬라이드에 Visual QA를 적용한다.
-저위험 시각 patch는 자동 적용한다. 추가 메시지·요소 수·슬라이드 수 변경이 사용자 요청을
-벗어나면 확인한다. 현재 노트의 `export_speaker_script`와 최종 `export_html`·`export_pptx`를
+안정 체크포인트에서 현재 노트의 `export_speaker_script`와 최종 `export_html`·`export_pptx`를
 확보하고 HTML은 반드시 브라우저로 연다. 중간 단계마다 전체 덱을 다시 내보내지 않는다.

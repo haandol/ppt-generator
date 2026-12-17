@@ -21,7 +21,6 @@ description: Turn an existing outline into a ppt-generator deck, coordinate desi
    같은 prepare의 `generation_context`를 전달한다. 입력 노트를 보존하고 이 단계에서
    대본을 다시 쓰지 않는다. 반환된 overflow와 lint를 모아 판단한다.
 4. 모든 슬라이드가 저장되면 `mcp__ppt-generator__finalize_design_spec(project_id, overflow_json)`.
-   독립 슬라이드는 병렬 처리할 수 있지만 클라이언트 역량·의존성에 맞게 실행 방식을 선택한다.
 
 ## 대본과 덱 검토
 
@@ -32,13 +31,10 @@ description: Turn an existing outline into a ppt-generator deck, coordinate desi
 
 ## 시각 품질과 완료
 
-완성 덱에는 read-only Visual QA와 저위험 시각 patch를 포함한다. `ppt-visual-qa`를 적용하되
-경고 수를 줄이기 위해 의도된 여백·비대칭을 없애지 않는다. 실제 잘림·겹침은 먼저 시각
-속성으로 고치고, 내용 삭제나 슬라이드 추가가 필요하면 기존 요청의 권한 범위를 확인한다.
-Visual QA patch는 텍스트·데이터·요소 수·슬라이드 수를 보존한다.
+완성 덱에는 read-only Visual QA와 저위험 시각 patch를 포함한다(`ppt-visual-qa`).
+실제 잘림·겹침은 먼저 시각 속성으로 고친다. Visual QA patch는 텍스트·데이터·요소 수·
+슬라이드 수를 보존하므로, 내용 삭제나 슬라이드 추가가 필요하면 기존 요청의 권한 범위를 확인한다.
 위험한 슬라이드에는 `prepare_review` → `ingest_review`를 선택적으로 사용할 수 있다.
 
-최종 체크포인트의 `export_html`, `export_pptx`,
-`mcp__ppt-generator__export_speaker_script(project_id)` 산출물을 확보한다.
-같은 현재 명세로 이미 생성된 산출물은 재사용한다. 최종 HTML을 반드시 연다.
-경로와 미해결 이슈, 실제 검증 범위를 전달한다.
+최종 체크포인트에서 `export_html`, `export_pptx`,
+`mcp__ppt-generator__export_speaker_script(project_id)` 산출물을 확보하고 최종 HTML을 반드시 연다.

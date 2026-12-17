@@ -35,8 +35,8 @@ description: Inspect actual slide screenshots and apply issue-scoped visual patc
 - unfixed: 실패 이유에 맞춰 입력을 고치거나 재준비한다. 동일 요청을 맹목적으로 반복하지 않는다.
 - unresolved: 허용된 시각 필드로 해결하지 못한 이슈를 보존·보고한다. 다른 독립적인 안전한 수정은 계속한다.
 
-텍스트·데이터·요소 수·순서·슬라이드 수·의미 링크는 visual patch로 바꾸지 않는다.
-이미 승인된 더 넓은 편집은 적절한 modify 도구로 보내며, 승인 범위 밖이면 사용자 결정을 받는다.
+텍스트·데이터·요소 수·순서·슬라이드 수·의미 링크는 visual patch로 바꾸지 않는다. 그런 변경은
+품질·전달 지침의 승인 규칙에 따라 적절한 modify 도구로 보낸다.
 
 ## 완료
 
