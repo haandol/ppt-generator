@@ -22,6 +22,15 @@ from ppt_generator.tools.slides.html_renderer import (
 logger = logging.getLogger(__name__)
 
 
+def _auto_bg_image_base64(
+    spec: PptxSlideSpec, color_theme: str, bg_image_policy: str
+) -> str | None:
+    """title/closing 슬라이드에 자동 주입할 테마 배경 이미지(base64). 정책이 none 이면 None."""
+    if spec.slide_type in ("title", "closing") and bg_image_policy != "none":
+        return bg_image_utils.get_bg_image_base64(color_theme)
+    return None
+
+
 class SlidesService:
     def __init__(self) -> None:
         self._sessions: dict[str, str] = {}
@@ -56,9 +65,7 @@ class SlidesService:
         for idx, raw_spec in enumerate(design_spec.slides):
             spec = clean_slide_spec(raw_spec)
             cleaned_specs.append(spec)
-            bg_b64: str | None = None
-            if spec.slide_type in ("title", "closing") and bg_image_policy != "none":
-                bg_b64 = bg_image_utils.get_bg_image_base64(color_theme)
+            bg_b64 = _auto_bg_image_base64(spec, color_theme, bg_image_policy)
             img_srcs = (
                 slide_image_srcs[idx]
                 if slide_image_srcs and idx < len(slide_image_srcs)
@@ -105,13 +112,12 @@ class SlidesService:
         """
         bg_image_utils.reset_cache()
         validated = clean_slide_spec(spec)
-        bg_b64: str | None = None
-        if validated.slide_type in ("title", "closing") and bg_image_policy != "none":
-            bg_b64 = bg_image_utils.get_bg_image_base64(color_theme)
         return SlidesService._spec_to_html_document(
             slide_index,
             validated,
-            bg_image_base64=bg_b64,
+            bg_image_base64=_auto_bg_image_base64(
+                validated, color_theme, bg_image_policy
+            ),
             image_srcs=image_srcs,
         )
 

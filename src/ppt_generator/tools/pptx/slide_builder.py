@@ -13,25 +13,21 @@ from lxml.etree import SubElement
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_AUTO_SIZE
 from pptx.oxml.ns import qn
-from pptx.util import Emu, Inches
+from pptx.util import Inches
 
 from ppt_generator.interfaces.constants import (
     EXPORT_PX_TO_INCHES_X,
     EXPORT_PX_TO_INCHES_Y,
-    PX_TO_EMU,
 )
 from ppt_generator.interfaces.schemas import (
+    PptxAnimation,
     PptxImage,
     PptxShape,
     PptxSlideSpec,
     PptxTextBox,
 )
-from ppt_generator.interfaces.text_measurement import (
-    calculate_shrink_font_scale,
-    scaled_line_spacing_pt,
-    uses_inherited_tab_stops,
-)
 from ppt_generator.interfaces.animation import safe_animation
+from ppt_generator.interfaces.text_measurement import calculate_shrink_font_scale
 from ppt_generator.tools.pptx.animation_builder import (
     AnimatedShape,
     apply_slide_motion,
@@ -43,11 +39,11 @@ from ppt_generator.tools.pptx.shape_builders import (
     add_freeform_from_svg,
 )
 from ppt_generator.tools.pptx.text_formatter import (
-    apply_default_line_spacing,
-    apply_line_spacing,
+    apply_spec_line_spacing,
     apply_vertical_alignment,
     format_paragraphs,
     parse_color,
+    set_text_frame_margins,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,7 +56,7 @@ class SlideBuilder:
     def has_explicit_z_index(spec: PptxSlideSpec) -> bool:
         """요소 중 하나라도 명시적 렌더 순서를 갖는지 반환한다."""
         return any(
-            getattr(element, "z_index", None) is not None
+            element.z_index is not None
             for elements in (spec.shapes, spec.images, spec.textboxes)
             for element in elements
         )
@@ -173,40 +169,38 @@ class SlideBuilder:
 
     def build_slide_from_spec(self, slide, spec: PptxSlideSpec) -> None:
         """PptxSlideSpec을 python-pptx 슬라이드 요소로 배치."""
-        has_z_index = self.has_explicit_z_index(spec)
-        items: list[tuple[int, str, object]] = []
-        for s in spec.shapes:
-            items.append((s.z_index or 0, "shape", s))
-        for img in spec.images:
-            items.append((img.z_index or 0, "image", img))
-        for tb in spec.textboxes:
-            items.append((tb.z_index or 0, "textbox", tb))
-        if has_z_index:
-            items.sort(key=lambda x: x[0])
+        adders = (
+            (spec.shapes, self._add_shape_from_spec),
+            (spec.images, self._add_image_from_spec),
+            (spec.textboxes, self._add_textbox_from_spec),
+        )
+        # 기본 순서는 shapes → images → textboxes 이고, z_index 가 하나라도 있으면
+        # 모든 요소를 z_index 순으로 안정 정렬한다 (HTML 렌더러와 같은 규칙).
+        items = [
+            (element.z_index or 0, add, element)
+            for elements, add in adders
+            for element in elements
+        ]
+        if self.has_explicit_z_index(spec):
+            items.sort(key=lambda item: item[0])
 
         sp_tree = slide.shapes._spTree
         animated: list[AnimatedShape] = []
-        for _, kind, obj in items:
-            before = {shape_id(child) for child in sp_tree}
-            if kind == "shape":
-                self._add_shape_from_spec(slide, obj)
-            elif kind == "image":
-                self._add_image_from_spec(slide, obj)
-            else:
-                self._add_textbox_from_spec(slide, obj)
-            animation = safe_animation(getattr(obj, "animation", None))
-            if animation is None:
-                continue
-            for child in sp_tree:
-                spid = shape_id(child)
-                if spid is None or spid in before:
-                    continue
-                animated.append(
-                    AnimatedShape(
-                        spid=spid,
-                        animation=animation,
-                        is_sp=child.tag == qn("p:sp"),
-                        is_textbox=kind == "textbox",
+        for _, add, element in items:
+            animation = safe_animation(element.animation)
+            before = (
+                {shape_id(child) for child in sp_tree}
+                if animation is not None
+                else set()
+            )
+            add(slide, element)
+            if animation is not None:
+                animated.extend(
+                    _added_animated_shapes(
+                        sp_tree,
+                        before,
+                        animation,
+                        is_textbox=isinstance(element, PptxTextBox),
                     )
                 )
         apply_slide_motion(slide, animated, spec.transition)
@@ -257,63 +251,53 @@ class SlideBuilder:
         tf.word_wrap = True
         tf.auto_size = (
             MSO_AUTO_SIZE.SHAPE_TO_FIT_TEXT
-            if getattr(tb, "autofit", "shrink") == "resize"
+            if tb.autofit == "resize"
             else MSO_AUTO_SIZE.NONE
         )
 
-        if tb.padding_left_px is not None:
-            tf.margin_left = Emu(int(tb.padding_left_px * PX_TO_EMU))
-        else:
-            tf.margin_left = Emu(0)
-        if tb.padding_right_px is not None:
-            tf.margin_right = Emu(int(tb.padding_right_px * PX_TO_EMU))
-        else:
-            tf.margin_right = Emu(0)
-        if tb.padding_top_px is not None:
-            tf.margin_top = Emu(int(tb.padding_top_px * PX_TO_EMU))
-        else:
-            tf.margin_top = Emu(0)
-        if tb.padding_bottom_px is not None:
-            tf.margin_bottom = Emu(int(tb.padding_bottom_px * PX_TO_EMU))
-        else:
-            tf.margin_bottom = Emu(0)
+        set_text_frame_margins(
+            tf,
+            left_px=tb.padding_left_px,
+            right_px=tb.padding_right_px,
+            top_px=tb.padding_top_px,
+            bottom_px=tb.padding_bottom_px,
+        )
 
-        # shrink_text autofit: 텍스트가 박스 높이를 넘으면 폰트를 비례 축소한다
-        # (HTML 렌더러 textbox_to_html 과 동일). 헤더/푸터가 넘쳐 잘리는 것을 막는다.
-        # autofit_font_scale(normAutofit 저장 스케일) 우선, 다음으로 none/resize 는
-        # 원본 크기 유지 (HTML 렌더러와 동일 정책).
-        explicit_scale = getattr(tb, "autofit_font_scale", None)
-        if explicit_scale is not None:
-            font_scale = explicit_scale
-        elif getattr(tb, "autofit", "shrink") != "shrink":
-            font_scale = 1.0
-        else:
-            font_scale = calculate_shrink_font_scale(
-                tb.paragraphs,
-                tb.width_px,
-                tb.height_px,
-                line_spacing_pt=tb.line_spacing_pt,
-                padding_left_px=tb.padding_left_px or 0,
-                padding_right_px=tb.padding_right_px or 0,
-                padding_top_px=tb.padding_top_px or 0,
-                padding_bottom_px=tb.padding_bottom_px or 0,
-            )
-
+        font_scale = self._textbox_font_scale(tb)
         format_paragraphs(tf, tb.paragraphs, font_scale=font_scale)
-
-        # shrink 로 폰트를 축소했으면 line_spacing 도 같은 비율로 축소해야
-        # 소비 높이가 실제로 줄어 오버플로가 해소된다 (HTML 렌더러와 공유 헬퍼).
-        effective_line_spacing = scaled_line_spacing_pt(tb.line_spacing_pt, font_scale)
-        if getattr(tb, "line_spacing_is_default", False):
-            if not uses_inherited_tab_stops(tb.paragraphs):
-                apply_default_line_spacing(tf, tb.paragraphs, font_scale=font_scale)
-        elif effective_line_spacing:
-            apply_line_spacing(
-                tf, effective_line_spacing, tb.paragraphs, font_scale=font_scale
-            )
+        apply_spec_line_spacing(
+            tf,
+            tb.paragraphs,
+            tb.line_spacing_pt,
+            line_spacing_is_default=tb.line_spacing_is_default,
+            font_scale=font_scale,
+        )
 
         if tb.vertical_alignment:
             apply_vertical_alignment(tf, tb.vertical_alignment)
+
+    @staticmethod
+    def _textbox_font_scale(tb: PptxTextBox) -> float:
+        """텍스트박스 autofit 정책에 따른 폰트 배율 (HTML 렌더러와 동일 정책).
+
+        autofit_font_scale(normAutofit 저장 스케일)을 우선하고, none/resize 는 원본
+        크기를 유지한다. shrink 는 텍스트가 박스 높이를 넘으면 폰트를 비례 축소해
+        헤더/푸터가 넘쳐 잘리는 것을 막는다.
+        """
+        if tb.autofit_font_scale is not None:
+            return tb.autofit_font_scale
+        if tb.autofit != "shrink":
+            return 1.0
+        return calculate_shrink_font_scale(
+            tb.paragraphs,
+            tb.width_px,
+            tb.height_px,
+            line_spacing_pt=tb.line_spacing_pt,
+            padding_left_px=tb.padding_left_px or 0,
+            padding_right_px=tb.padding_right_px or 0,
+            padding_top_px=tb.padding_top_px or 0,
+            padding_bottom_px=tb.padding_bottom_px or 0,
+        )
 
     def _add_shape_from_spec(self, slide, shape_spec: PptxShape) -> None:
         """PptxShape spec으로 도형을 생성."""
@@ -323,6 +307,27 @@ class SlideBuilder:
             add_freeform_from_svg(slide, shape_spec)
         else:
             add_auto_shape_from_spec(slide, shape_spec)
+
+
+def _added_animated_shapes(
+    sp_tree,
+    before: set[int | None],
+    animation: PptxAnimation,
+    *,
+    is_textbox: bool,
+) -> list[AnimatedShape]:
+    """요소 하나를 추가하며 spTree 에 새로 생긴 shape 들을 애니메이션 대상으로 만든다."""
+    sp_tag = qn("p:sp")
+    return [
+        AnimatedShape(
+            spid=spid,
+            animation=animation,
+            is_sp=child.tag == sp_tag,
+            is_textbox=is_textbox,
+        )
+        for child in sp_tree
+        if (spid := shape_id(child)) is not None and spid not in before
+    ]
 
 
 def _get_image_size(data: bytes) -> tuple[int, int]:

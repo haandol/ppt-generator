@@ -5,7 +5,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ppt_generator.interfaces.schemas import PptxParagraph, PptxTextRun
+from ppt_generator.interfaces.text_measurement import (
+    calculate_shrink_font_scale,
+    resolve_paragraph_spacing_pt,
+    scaled_line_spacing_pt,
+    should_apply_nowrap_to_paragraph,
+)
 from ppt_generator.tools.slides.html_safety import (
     css_number,
     escape_attr,
@@ -219,3 +227,79 @@ def paragraph_to_html(
             )
         return f'<li style="{";".join(li_styles)}">{marker}{runs_html}</li>'
     return f"<p{style_attr}>{runs_html}</p>"
+
+
+# 텍스트 컨테이너(텍스트박스·도형)가 공유하는 텍스트 블록 헬퍼.
+
+_VERTICAL_ALIGNMENT_CSS = {
+    "middle": "display:flex;flex-direction:column;justify-content:center;",
+    "bottom": "display:flex;flex-direction:column;justify-content:flex-end;",
+}
+
+
+def vertical_alignment_css(alignment: str | None) -> str:
+    """수직 정렬을 flex 컨테이너 CSS 로 변환한다 (top/미지정은 빈 문자열)."""
+    return _VERTICAL_ALIGNMENT_CSS.get(alignment or "", "")
+
+
+def with_resolved_spacing(paragraphs: list[PptxParagraph]) -> list[PptxParagraph]:
+    """PPTX 와 같은 규칙으로 해석한 문단 앞뒤 간격을 채운 렌더용 문단 목록."""
+    spacing_edges = resolve_paragraph_spacing_pt(paragraphs)
+    return [
+        replace(
+            paragraph,
+            space_before_pt=space_before,
+            space_after_pt=space_after,
+        )
+        for paragraph, (space_before, space_after) in zip(paragraphs, spacing_edges)
+    ]
+
+
+def shrink_font_scale_or_default(
+    paragraphs: list[PptxParagraph],
+    width_px: float,
+    height_px: float,
+    *,
+    line_spacing_pt: float,
+    padding: tuple[float, float, float, float],
+) -> float:
+    """shrink_text autofit 폰트 배율. 측정이 실패하면 축소하지 않는다(1.0).
+
+    padding 은 (left, right, top, bottom) px 순서다. line_spacing_pt 가 0 이면
+    줄간격 미지정으로 측정한다. PPTX 빌더와 같은 공유 측정 헬퍼를 사용한다.
+    """
+    padding_left, padding_right, padding_top, padding_bottom = padding
+    try:
+        return calculate_shrink_font_scale(
+            paragraphs,
+            width_px,
+            height_px,
+            line_spacing_pt=line_spacing_pt or None,
+            padding_left_px=padding_left,
+            padding_right_px=padding_right,
+            padding_top_px=padding_top,
+            padding_bottom_px=padding_bottom,
+        )
+    except (TypeError, ValueError, OverflowError):
+        return 1.0
+
+
+def scaled_line_height_pt(line_spacing_pt: float, font_scale: float) -> float | None:
+    """폰트 축소 비율을 반영한 line-height(pt). 줄간격이 없으면 None.
+
+    폰트를 축소했으면 line-height 도 같은 비율로 줄여야 소비 높이가 실제로 줄어
+    오버플로가 해소된다 (PPTX 빌더와 같은 공유 헬퍼).
+    """
+    if line_spacing_pt <= 0:
+        return None
+    return scaled_line_spacing_pt(line_spacing_pt, font_scale) or line_spacing_pt
+
+
+def paragraph_nowrap(
+    para: PptxParagraph, usable_width_px: float, *, force: bool = False
+) -> bool:
+    """문단에 white-space:nowrap 을 적용할지 판단한다. 측정 실패 시 force 값을 쓴다."""
+    try:
+        return force or should_apply_nowrap_to_paragraph(para, usable_width_px)
+    except (TypeError, ValueError, OverflowError):
+        return force

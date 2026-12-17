@@ -12,16 +12,20 @@ from lxml.etree import SubElement
 from pptx.oxml.ns import qn
 
 from ppt_generator.interfaces.constants import (
+    EMU_PER_INCH,
     EXPORT_PX_TO_INCHES_X,
     EXPORT_PX_TO_INCHES_Y,
 )
 from ppt_generator.interfaces.schemas import PptxShape
+from ppt_generator.tools.pptx.line_style import append_dash_and_arrows
 from ppt_generator.tools.pptx.text_formatter import parse_color
 
-_DASH_STYLE_MAP = {
-    "dash": "dash",
-    "dot": "sysDot",
-}
+
+def _add_point(parent, x: str, y: str) -> None:
+    """경로 명령 요소에 a:pt 좌표를 추가한다."""
+    pt = SubElement(parent, qn("a:pt"))
+    pt.set("x", x)
+    pt.set("y", y)
 
 
 def _svg_arc_to_cubic(
@@ -141,10 +145,10 @@ def add_freeform_from_svg(slide, shape_spec: PptxShape) -> None:
     if vb_w <= 0 or vb_h <= 0:
         return
 
-    left_emu = int(shape_spec.left_px * EXPORT_PX_TO_INCHES_X * 914400)
-    top_emu = int(shape_spec.top_px * EXPORT_PX_TO_INCHES_Y * 914400)
-    width_emu = int(shape_spec.width_px * EXPORT_PX_TO_INCHES_X * 914400)
-    height_emu = int(shape_spec.height_px * EXPORT_PX_TO_INCHES_Y * 914400)
+    left_emu = int(shape_spec.left_px * EXPORT_PX_TO_INCHES_X * EMU_PER_INCH)
+    top_emu = int(shape_spec.top_px * EXPORT_PX_TO_INCHES_Y * EMU_PER_INCH)
+    width_emu = int(shape_spec.width_px * EXPORT_PX_TO_INCHES_X * EMU_PER_INCH)
+    height_emu = int(shape_spec.height_px * EXPORT_PX_TO_INCHES_Y * EMU_PER_INCH)
 
     # SVG path를 OOXML custGeom으로 직접 구축
     sp_tree = slide.shapes._spTree
@@ -207,27 +211,29 @@ def add_freeform_from_svg(slide, shape_spec: PptxShape) -> None:
             current_y = float(tokens[i + 2])
             subpath_start_x = current_x
             subpath_start_y = current_y
-            move = SubElement(path_el, qn("a:moveTo"))
-            pt = SubElement(move, qn("a:pt"))
-            pt.set("x", _icoord(tokens[i + 1]))
-            pt.set("y", _icoord(tokens[i + 2]))
+            _add_point(
+                SubElement(path_el, qn("a:moveTo")),
+                _icoord(tokens[i + 1]),
+                _icoord(tokens[i + 2]),
+            )
             i += 3
         elif cmd == "L" and i + 2 < len(tokens):
             current_x = float(tokens[i + 1])
             current_y = float(tokens[i + 2])
-            ln = SubElement(path_el, qn("a:lnTo"))
-            pt = SubElement(ln, qn("a:pt"))
-            pt.set("x", _icoord(tokens[i + 1]))
-            pt.set("y", _icoord(tokens[i + 2]))
+            _add_point(
+                SubElement(path_el, qn("a:lnTo")),
+                _icoord(tokens[i + 1]),
+                _icoord(tokens[i + 2]),
+            )
             i += 3
         elif cmd == "C" and i + 6 < len(tokens):
             current_x = float(tokens[i + 5])
             current_y = float(tokens[i + 6])
             bez = SubElement(path_el, qn("a:cubicBezTo"))
             for j in range(3):
-                pt = SubElement(bez, qn("a:pt"))
-                pt.set("x", _icoord(tokens[i + 1 + j * 2]))
-                pt.set("y", _icoord(tokens[i + 2 + j * 2]))
+                _add_point(
+                    bez, _icoord(tokens[i + 1 + j * 2]), _icoord(tokens[i + 2 + j * 2])
+                )
             i += 7
         elif cmd == "A" and i + 7 < len(tokens):
             end_x = float(tokens[i + 6])
@@ -247,14 +253,13 @@ def add_freeform_from_svg(slide, shape_spec: PptxShape) -> None:
                 for curve in curves:
                     bez = SubElement(path_el, qn("a:cubicBezTo"))
                     for x, y in zip(curve[::2], curve[1::2], strict=True):
-                        pt = SubElement(bez, qn("a:pt"))
-                        pt.set("x", str(round(x)))
-                        pt.set("y", str(round(y)))
+                        _add_point(bez, str(round(x)), str(round(y)))
             else:
-                ln = SubElement(path_el, qn("a:lnTo"))
-                pt = SubElement(ln, qn("a:pt"))
-                pt.set("x", str(round(end_x)))
-                pt.set("y", str(round(end_y)))
+                _add_point(
+                    SubElement(path_el, qn("a:lnTo")),
+                    str(round(end_x)),
+                    str(round(end_y)),
+                )
             current_x = end_x
             current_y = end_y
             i += 8
@@ -286,20 +291,7 @@ def add_freeform_from_svg(slide, shape_spec: PptxShape) -> None:
             solid = SubElement(ln, qn("a:solidFill"))
             srgb = SubElement(solid, qn("a:srgbClr"))
             srgb.set("val", str(rgb))
-            dash = _DASH_STYLE_MAP.get((shape_spec.dash_style or "").lower())
-            if dash:
-                dash_el = SubElement(ln, qn("a:prstDash"))
-                dash_el.set("val", dash)
-            if shape_spec.start_arrow:
-                head = SubElement(ln, qn("a:headEnd"))
-                head.set("type", "triangle")
-                head.set("w", "med")
-                head.set("len", "med")
-            if shape_spec.end_arrow:
-                tail = SubElement(ln, qn("a:tailEnd"))
-                tail.set("type", "triangle")
-                tail.set("w", "med")
-                tail.set("len", "med")
+            append_dash_and_arrows(ln, shape_spec)
     else:
         ln = SubElement(spPr, qn("a:ln"))
         SubElement(ln, qn("a:noFill"))

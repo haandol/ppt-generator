@@ -14,7 +14,7 @@ from lxml.etree import SubElement
 from pptx.enum.shapes import MSO_CONNECTOR_TYPE, MSO_SHAPE
 from pptx.enum.text import MSO_AUTO_SIZE
 from pptx.oxml.ns import qn
-from pptx.util import Emu, Inches, Pt
+from pptx.util import Inches, Pt
 
 from ppt_generator.interfaces.constants import (
     EXPORT_PX_TO_INCHES_X,
@@ -26,18 +26,15 @@ from ppt_generator.interfaces.constants import (
 )
 from ppt_generator.interfaces.line_geometry import line_endpoints
 from ppt_generator.interfaces.schemas import PptxShape
-from ppt_generator.interfaces.text_measurement import (
-    calculate_shrink_font_scale,
-    scaled_line_spacing_pt,
-    uses_inherited_tab_stops,
-)
+from ppt_generator.interfaces.text_measurement import calculate_shrink_font_scale
 from ppt_generator.tools.pptx.freeform_builder import add_freeform_from_svg
+from ppt_generator.tools.pptx.line_style import append_dash_and_arrows
 from ppt_generator.tools.pptx.text_formatter import (
-    apply_default_line_spacing,
-    apply_line_spacing,
+    apply_spec_line_spacing,
     apply_vertical_alignment,
     format_paragraphs,
     parse_color,
+    set_text_frame_margins,
 )
 
 __all__ = [
@@ -74,12 +71,6 @@ _SHAPE_TYPE_MAP = {
     "flowchart_process": MSO_SHAPE.FLOWCHART_PROCESS,
     "flowchart_decision": MSO_SHAPE.FLOWCHART_DECISION,
     "flowchart_terminator": MSO_SHAPE.FLOWCHART_TERMINATOR,
-}
-
-# 선/화살표 전용 dash_style 매핑 (OOXML prstDash 유효값 사용)
-_DASH_STYLE_MAP = {
-    "dash": "dash",
-    "dot": "sysDot",
 }
 
 _ELBOW_PRESETS = {
@@ -240,32 +231,70 @@ def _add_freeform_elbow(slide, shape_spec: PptxShape) -> None:
     )
 
 
-def _apply_shape_margins(tf, shape_spec: PptxShape) -> None:
-    """도형 텍스트 프레임 내부 여백을 spec padding(없으면 기본값)으로 설정."""
-    if shape_spec.padding_left_px is not None:
-        tf.margin_left = Emu(int(shape_spec.padding_left_px * PX_TO_EMU))
+def _prepare_shape_text_frame(shape, shape_spec: PptxShape, text: str):
+    """도형 텍스트 프레임의 줄바꿈·자동 크기·여백을 설정하고 (tf, compact) 를 반환한다.
+
+    컴팩트 라벨(번호 뱃지 등)은 줄바꿈을 끄고 내부 여백도 없애 한 줄을 유지한다.
+    그 밖에는 spec padding(없으면 PPTX 기본 여백)을 쓴다.
+    """
+    tf = shape.text_frame
+    compact = _is_compact_label(shape_spec, text)
+    tf.word_wrap = not compact
+    tf.auto_size = MSO_AUTO_SIZE.NONE
+    if compact:
+        set_text_frame_margins(tf)
     else:
-        tf.margin_left = Emu(PPTX_SHAPE_DEFAULT_MARGIN_LR_EMU)
-    if shape_spec.padding_right_px is not None:
-        tf.margin_right = Emu(int(shape_spec.padding_right_px * PX_TO_EMU))
-    else:
-        tf.margin_right = Emu(PPTX_SHAPE_DEFAULT_MARGIN_LR_EMU)
-    if shape_spec.padding_top_px is not None:
-        tf.margin_top = Emu(int(shape_spec.padding_top_px * PX_TO_EMU))
-    else:
-        tf.margin_top = Emu(PPTX_SHAPE_DEFAULT_MARGIN_TB_EMU)
-    if shape_spec.padding_bottom_px is not None:
-        tf.margin_bottom = Emu(int(shape_spec.padding_bottom_px * PX_TO_EMU))
-    else:
-        tf.margin_bottom = Emu(PPTX_SHAPE_DEFAULT_MARGIN_TB_EMU)
+        set_text_frame_margins(
+            tf,
+            left_px=shape_spec.padding_left_px,
+            right_px=shape_spec.padding_right_px,
+            top_px=shape_spec.padding_top_px,
+            bottom_px=shape_spec.padding_bottom_px,
+            default_lr_emu=PPTX_SHAPE_DEFAULT_MARGIN_LR_EMU,
+            default_tb_emu=PPTX_SHAPE_DEFAULT_MARGIN_TB_EMU,
+        )
+    return tf, compact
 
 
-def _apply_compact_margins(tf) -> None:
-    """컴팩트 라벨 도형 — 내부 여백을 0으로 두어 짧은 텍스트가 한 줄에 들어가게."""
-    tf.margin_left = Emu(0)
-    tf.margin_right = Emu(0)
-    tf.margin_top = Emu(0)
-    tf.margin_bottom = Emu(0)
+def _apply_rounded_corner(shape, shape_spec: PptxShape) -> None:
+    """rounded_rectangle 의 corner_radius 를 OOXML adj 로 기록한다.
+
+    adj = radius / shorter_side * 100000. null 이면 HTML 렌더러와 동일한 기본값
+    8px 을 쓴다.
+    """
+    radius = shape_spec.corner_radius_px or _ROUNDED_RECT_DEFAULT_RADIUS_PX
+    shorter_side = min(shape_spec.width_px, shape_spec.height_px)
+    if not shorter_side > 0:  # 0·음수·NaN 은 라운딩하지 않는다
+        return
+    adj_val = int(radius / shorter_side * 100000)
+    prst_geom = shape._element.find(qn("p:spPr")).find(qn("a:prstGeom"))
+    if prst_geom is None:
+        return
+    av_lst = prst_geom.find(qn("a:avLst"))
+    if av_lst is None:
+        av_lst = SubElement(prst_geom, qn("a:avLst"))
+    gd = SubElement(av_lst, qn("a:gd"))
+    gd.set("name", "adj")
+    gd.set("fmla", f"val {adj_val}")
+
+
+def _shape_font_scale(shape_spec: PptxShape, compact: bool) -> float:
+    """도형 shrink_text 폰트 배율 (HTML 렌더러 shape_to_html 과 동일 정책).
+
+    expand_height 는 박스가 늘어나므로, 컴팩트 라벨은 여백 0·한 줄이므로 축소하지 않는다.
+    """
+    if compact or shape_spec.autofit_mode == "expand_height":
+        return 1.0
+    return calculate_shrink_font_scale(
+        shape_spec.paragraphs,
+        shape_spec.width_px,
+        shape_spec.height_px,
+        line_spacing_pt=shape_spec.line_spacing_pt,
+        padding_left_px=_resolved_padding_lr(shape_spec.padding_left_px),
+        padding_right_px=_resolved_padding_lr(shape_spec.padding_right_px),
+        padding_top_px=_resolved_padding_tb(shape_spec.padding_top_px),
+        padding_bottom_px=_resolved_padding_tb(shape_spec.padding_bottom_px),
+    )
 
 
 def add_auto_shape_from_spec(slide, shape_spec: PptxShape) -> None:
@@ -289,22 +318,8 @@ def add_auto_shape_from_spec(slide, shape_spec: PptxShape) -> None:
     if shape_spec.rotation:
         shape.rotation = shape_spec.rotation
 
-    # rounded_rectangle의 corner_radius 적용 (OOXML adj = radius / shorter_side * 100000)
-    # null이면 HTML 렌더러와 동일한 기본값 8px 사용
     if shape_spec.shape_type == "rounded_rectangle":
-        radius = shape_spec.corner_radius_px or _ROUNDED_RECT_DEFAULT_RADIUS_PX
-        shorter_side = min(shape_spec.width_px, shape_spec.height_px)
-        if shorter_side > 0:
-            adj_val = int(radius / shorter_side * 100000)
-            spPr = shape._element.find(qn("p:spPr"))
-            prstGeom = spPr.find(qn("a:prstGeom"))
-            if prstGeom is not None:
-                avLst = prstGeom.find(qn("a:avLst"))
-                if avLst is None:
-                    avLst = SubElement(prstGeom, qn("a:avLst"))
-                gd = SubElement(avLst, qn("a:gd"))
-                gd.set("name", "adj")
-                gd.set("fmla", f"val {adj_val}")
+        _apply_rounded_corner(shape, shape_spec)
 
     _apply_shape_fill(shape, shape_spec)
 
@@ -318,72 +333,23 @@ def add_auto_shape_from_spec(slide, shape_spec: PptxShape) -> None:
         shape.line.fill.background()
 
     if shape_spec.paragraphs:
-        tf = shape.text_frame
         para_text = "".join(
             run.text for para in shape_spec.paragraphs for run in para.runs
         )
-        # 컴팩트 라벨(번호 뱃지 등)은 줄바꿈을 끄고 내부 여백도 없애 한 줄 유지.
-        compact = _is_compact_label(shape_spec, para_text)
-        tf.word_wrap = not compact
-        tf.auto_size = MSO_AUTO_SIZE.NONE
-
-        if compact:
-            _apply_compact_margins(tf)
-        else:
-            _apply_shape_margins(tf, shape_spec)
-
-        # shrink_text autofit: 텍스트가 박스 높이를 넘으면 폰트를 비례 축소한다
-        # (HTML 렌더러 shape_to_html 과 동일). expand_height 는 박스가 늘어나므로 제외.
-        # 컴팩트 라벨은 여백 0·한 줄이므로 축소 불필요.
-        font_scale = 1.0
-        if not compact and shape_spec.autofit_mode != "expand_height":
-            font_scale = calculate_shrink_font_scale(
-                shape_spec.paragraphs,
-                shape_spec.width_px,
-                shape_spec.height_px,
-                line_spacing_pt=shape_spec.line_spacing_pt,
-                padding_left_px=_resolved_padding_lr(shape_spec.padding_left_px),
-                padding_right_px=_resolved_padding_lr(shape_spec.padding_right_px),
-                padding_top_px=_resolved_padding_tb(shape_spec.padding_top_px),
-                padding_bottom_px=_resolved_padding_tb(shape_spec.padding_bottom_px),
-            )
-
+        tf, compact = _prepare_shape_text_frame(shape, shape_spec, para_text)
+        font_scale = _shape_font_scale(shape_spec, compact)
         format_paragraphs(tf, shape_spec.paragraphs, font_scale=font_scale)
-
-        # shrink_text 로 폰트를 축소했으면 line_spacing 도 같은 비율로 축소해야
-        # 소비 높이가 실제로 줄어 오버플로가 해소된다 (HTML 렌더러와 공유 헬퍼).
-        effective_line_spacing = scaled_line_spacing_pt(
-            shape_spec.line_spacing_pt, font_scale
+        apply_spec_line_spacing(
+            tf,
+            shape_spec.paragraphs,
+            shape_spec.line_spacing_pt,
+            line_spacing_is_default=shape_spec.line_spacing_is_default,
+            font_scale=font_scale,
         )
-        if shape_spec.line_spacing_is_default:
-            if not uses_inherited_tab_stops(shape_spec.paragraphs):
-                apply_default_line_spacing(
-                    tf,
-                    shape_spec.paragraphs,
-                    font_scale=font_scale,
-                )
-        elif effective_line_spacing:
-            apply_line_spacing(
-                tf,
-                effective_line_spacing,
-                shape_spec.paragraphs,
-                font_scale=font_scale,
-            )
-
         apply_vertical_alignment(tf, shape_spec.vertical_alignment or "top")
 
     elif shape_spec.text:
-        tf = shape.text_frame
-        # 컴팩트 라벨(번호 뱃지 등)은 줄바꿈을 끄고 내부 여백도 없애 한 줄 유지.
-        compact = _is_compact_label(shape_spec, shape_spec.text)
-        tf.word_wrap = not compact
-        tf.auto_size = MSO_AUTO_SIZE.NONE
-
-        if compact:
-            _apply_compact_margins(tf)
-        else:
-            _apply_shape_margins(tf, shape_spec)
-
+        tf, _ = _prepare_shape_text_frame(shape, shape_spec, shape_spec.text)
         apply_vertical_alignment(tf, shape_spec.vertical_alignment or "top")
 
         p = tf.paragraphs[0]
@@ -479,22 +445,5 @@ def add_connector_from_spec(slide, shape_spec: PptxShape) -> None:
     if ln is None:
         ln = SubElement(spPr, qn("a:ln"))
 
-    # 대시 스타일 (headEnd/tailEnd보다 먼저 삽입해야 함)
-    dash_key = (shape_spec.dash_style or "").lower()
-    prstDash = _DASH_STYLE_MAP.get(dash_key)
-    if prstDash:
-        dash_el = SubElement(ln, qn("a:prstDash"))
-        dash_el.set("val", prstDash)
-
-    # 화살표 머리 설정
-    if shape_spec.start_arrow:
-        head = SubElement(ln, qn("a:headEnd"))
-        head.set("type", "triangle")
-        head.set("w", "med")
-        head.set("len", "med")
-
-    if shape_spec.end_arrow:
-        tail = SubElement(ln, qn("a:tailEnd"))
-        tail.set("type", "triangle")
-        tail.set("w", "med")
-        tail.set("len", "med")
+    # 대시 스타일 → 화살표 머리 (headEnd/tailEnd보다 대시를 먼저 삽입해야 함)
+    append_dash_and_arrows(ln, shape_spec)

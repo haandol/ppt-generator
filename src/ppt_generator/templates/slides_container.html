@@ -183,14 +183,12 @@
     function go(index, atStep, backward) {
         index = Math.max(0, Math.min(slides.length - 1, index));
         var prev = current;
+        send(index, atStep, false);
         if (index !== prev) {
-            send(index, atStep, false);
             if (prev >= 0) slides[prev].classList.remove('current');
             slides[index].classList.add('current');
             current = index;
             transitionIn(index, prev, backward);
-        } else {
-            send(index, atStep, false);
         }
         step = atStep;
         updateHud();

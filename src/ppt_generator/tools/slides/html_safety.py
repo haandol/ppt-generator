@@ -110,6 +110,17 @@ def css_number(value: Any, fallback: float = 0.0) -> str:
     return format(number, ".15g")
 
 
+def absolute_box_css(
+    left: Any, top: Any, width: Any, height: Any, *, height_prop: str = "height"
+) -> str:
+    """검증된 숫자만으로 position:absolute 박스 CSS(좌표·크기)를 만든다."""
+    return (
+        f"position:absolute;"
+        f"left:{css_number(left)}px;top:{css_number(top)}px;"
+        f"width:{css_number(width)}px;{height_prop}:{css_number(height)}px;"
+    )
+
+
 def safe_base64_data(value: str) -> str | None:
     """base64를 엄격히 검증하고 공백 없는 표준 인코딩으로 정규화한다."""
     compact = "".join(value.split())

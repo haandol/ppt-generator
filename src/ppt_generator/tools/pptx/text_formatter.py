@@ -10,7 +10,7 @@ import re
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
 from pptx.oxml.ns import qn
-from pptx.util import Pt
+from pptx.util import Emu, Pt
 
 from ppt_generator.interfaces.constants import (
     PPTX_BULLET_CHAR_L0,
@@ -23,6 +23,10 @@ from ppt_generator.interfaces.constants import (
     PX_TO_EMU,
 )
 from ppt_generator.interfaces.schemas import PptxParagraph, PptxTextRun
+from ppt_generator.interfaces.text_measurement import (
+    scaled_line_spacing_pt,
+    uses_inherited_tab_stops,
+)
 
 _ALIGN_MAP = {
     "center": PP_ALIGN.CENTER,
@@ -196,6 +200,54 @@ def apply_default_line_spacing(
         )
         if max_font:
             para.line_spacing = Pt(max_font * font_scale)
+
+
+def apply_spec_line_spacing(
+    text_frame,
+    paragraphs: list[PptxParagraph],
+    line_spacing_pt: float | None,
+    *,
+    line_spacing_is_default: bool,
+    font_scale: float = 1.0,
+) -> None:
+    """spec 줄간격 정책을 텍스트 프레임에 적용한다 (textbox·shape 공통).
+
+    기본 단일 행간은 상속 탭 stop 을 쓰지 않을 때만 문단별 폰트 크기로 고정한다.
+    명시 줄간격은 shrink 로 폰트를 축소한 비율만큼 함께 축소해야 소비 높이가 실제로
+    줄어 오버플로가 해소된다 (HTML 렌더러와 공유 헬퍼).
+    """
+    if line_spacing_is_default:
+        if not uses_inherited_tab_stops(paragraphs):
+            apply_default_line_spacing(text_frame, paragraphs, font_scale=font_scale)
+        return
+    effective_line_spacing = scaled_line_spacing_pt(line_spacing_pt, font_scale)
+    if effective_line_spacing:
+        apply_line_spacing(
+            text_frame, effective_line_spacing, paragraphs, font_scale=font_scale
+        )
+
+
+def set_text_frame_margins(
+    text_frame,
+    *,
+    left_px: float | None = None,
+    right_px: float | None = None,
+    top_px: float | None = None,
+    bottom_px: float | None = None,
+    default_lr_emu: int = 0,
+    default_tb_emu: int = 0,
+) -> None:
+    """텍스트 프레임 내부 여백을 px 값(없으면 EMU 기본값)으로 설정한다."""
+
+    def margin(value_px: float | None, default_emu: int) -> Emu:
+        if value_px is None:
+            return Emu(default_emu)
+        return Emu(int(value_px * PX_TO_EMU))
+
+    text_frame.margin_left = margin(left_px, default_lr_emu)
+    text_frame.margin_right = margin(right_px, default_lr_emu)
+    text_frame.margin_top = margin(top_px, default_tb_emu)
+    text_frame.margin_bottom = margin(bottom_px, default_tb_emu)
 
 
 def apply_vertical_alignment(text_frame, alignment: str) -> None:

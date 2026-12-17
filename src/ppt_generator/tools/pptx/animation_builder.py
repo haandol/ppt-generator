@@ -18,7 +18,7 @@ from pptx.oxml.ns import nsdecls, qn
 from ppt_generator.interfaces.animation import safe_animation, safe_transition
 from ppt_generator.interfaces.schemas import PptxAnimation, PptxTransition
 
-# effect → (presetID, presetSubtype by direction)
+# 들어오는 쪽 → presetSubtype, effect → presetID
 _DIRECTION_SUBTYPE = {"top": 1, "right": 2, "bottom": 4, "left": 8}
 _PRESET_ID = {"appear": 1, "fly_in": 2, "fade": 10, "wipe": 22, "zoom": 53}
 # 들어오는 쪽 → 와이프가 진행하는 방향
@@ -51,26 +51,14 @@ def _target(spid: int) -> str:
 
 
 def _behaviors(item: AnimatedShape, ids: count) -> str:
+    """진입 효과의 동작 노드들. cTn id 는 XML 등장 순서대로 ids 에서 발급한다."""
     anim = item.animation
     duration = anim.duration_ms
     target = _target(item.spid)
-    visible = (
-        f'<p:set><p:cBhvr><p:cTn id="{next(ids)}" dur="1" fill="hold">'
-        '<p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>'
-        f"{target}<p:attrNameLst><p:attrName>style.visibility</p:attrName>"
-        '</p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>'
-    )
-    if anim.effect == "appear":
-        return visible
-    if anim.effect == "fade":
-        return visible + (
-            '<p:animEffect transition="in" filter="fade"><p:cBhvr>'
-            f'<p:cTn id="{next(ids)}" dur="{duration}"/>{target}</p:cBhvr></p:animEffect>'
-        )
-    if anim.effect == "wipe":
-        wipe = _WIPE_FILTER[anim.direction or "left"]
-        return visible + (
-            f'<p:animEffect transition="in" filter="wipe({wipe})"><p:cBhvr>'
+
+    def filter_effect(name: str) -> str:
+        return (
+            f'<p:animEffect transition="in" filter="{name}"><p:cBhvr>'
             f'<p:cTn id="{next(ids)}" dur="{duration}"/>{target}</p:cBhvr></p:animEffect>'
         )
 
@@ -84,6 +72,20 @@ def _behaviors(item: AnimatedShape, ids: count) -> str:
             "</p:tavLst></p:anim>"
         )
 
+    visible = (
+        f'<p:set><p:cBhvr><p:cTn id="{next(ids)}" dur="1" fill="hold">'
+        '<p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>'
+        f"{target}<p:attrNameLst><p:attrName>style.visibility</p:attrName>"
+        '</p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set>'
+    )
+    if anim.effect == "appear":
+        return visible
+    if anim.effect == "fade":
+        return visible + filter_effect("fade")
+    if anim.effect == "wipe":
+        return visible + filter_effect(
+            f"wipe({_WIPE_FILTER[anim.direction or 'left']})"
+        )
     if anim.effect == "fly_in":
         axis, start = _FLY_FROM[anim.direction or "bottom"]
         other = "ppt_y" if axis == "ppt_x" else "ppt_x"
@@ -97,18 +99,20 @@ def _behaviors(item: AnimatedShape, ids: count) -> str:
         visible
         + prop("ppt_w", "0", "#ppt_w")
         + prop("ppt_h", "0", "#ppt_h")
-        + '<p:animEffect transition="in" filter="fade"><p:cBhvr>'
-        f'<p:cTn id="{next(ids)}" dur="{duration}"/>{target}</p:cBhvr></p:animEffect>'
+        + filter_effect("fade")
     )
+
+
+def _preset_subtype(anim: PptxAnimation) -> int:
+    """presetSubtype: 방향 효과는 들어오는 쪽, zoom 은 16(중심), 나머지는 0."""
+    if anim.effect in ("fly_in", "wipe") and anim.direction:
+        return _DIRECTION_SUBTYPE[anim.direction]
+    return 16 if anim.effect == "zoom" else 0
 
 
 def _effect_par(item: AnimatedShape, node_type: str, ids: count) -> str:
     anim = item.animation
-    subtype = (
-        _DIRECTION_SUBTYPE[anim.direction]
-        if anim.effect in ("fly_in", "wipe") and anim.direction
-        else (16 if anim.effect == "zoom" else 0)
-    )
+    subtype = _preset_subtype(anim)
     ctn_id = next(ids)
     behaviors = _behaviors(item, ids)
     return (
