@@ -20,12 +20,12 @@ def _enforce_background_color(
 
     표지·클로징에 명시된 단색은 자동 배경 보완으로 덮어쓰지 않는다.
     """
-    _enforce_bg = spec.slide_type == "content" or (
+    should_enforce = spec.slide_type == "content" or (
         bg_image_policy == "none" and not spec.background_color
     )
     if (
         design_summary
-        and _enforce_bg
+        and should_enforce
         and design_summary.get("background_color")
         and spec.background_color != design_summary["background_color"]
     ):

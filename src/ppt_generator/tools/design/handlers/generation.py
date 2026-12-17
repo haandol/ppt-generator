@@ -31,11 +31,18 @@ from ppt_generator.tools.design.edit_context import (
     encode_signed_context,
     project_edit_lock,
 )
+from ppt_generator.tools.design.handlers.edit_validation import (
+    _require_slide_in_range,
+)
+from ppt_generator.tools.project.slide_file_store import slide_filename
 from ppt_generator.tools.slides.service import SlidesService
 
 if TYPE_CHECKING:
     from ppt_generator.interfaces.schemas import OutlineResponse
+    from ppt_generator.interfaces.spec_utils.lint_types import LintResult
+    from ppt_generator.tools.design.design_doc_md import PageRequest
     from ppt_generator.tools.design.handlers.deps import DesignDeps
+    from ppt_generator.tools.project.service import ProjectService
 
 logger = logging.getLogger(__name__)
 
@@ -58,14 +65,9 @@ def handle_prepare_design_doc_draft(
     """
     outline = parse_outline_json(outline_json) if outline_json else None
     project_service = deps.project_service
-    if project_id:
-        project_id, project_dir = project_service.resolve_existing_project_dir(
-            project_id
-        )
-    elif outline is not None:
-        project_id, project_dir = project_service.resolve_project_dir()
-    else:
-        raise ValueError("Either outline_json or project_id must be provided.")
+    project_id, project_dir = _resolve_prepare_project(
+        project_service, project_id, outline
+    )
 
     # 배경 이미지 선택을 프로젝트 단위로 고정 (미리보기/내보내기 일관성).
     from ppt_generator.interfaces import bg_image_utils
@@ -102,15 +104,7 @@ def handle_prepare_design_doc_draft(
         },
         project_dir,
     )
-    with tempfile.NamedTemporaryFile(
-        mode="w", dir=project_dir, encoding="utf-8", delete=False
-    ) as pending:
-        pending.write(context)
-    pending_path = Path(pending.name)
-    try:
-        pending_path.replace(project_dir / PROJECT_DESIGN_DRAFT_CONTEXT_FILE)
-    finally:
-        pending_path.unlink(missing_ok=True)
+    _write_text_atomic(project_dir / PROJECT_DESIGN_DRAFT_CONTEXT_FILE, context)
     task["project_id"] = project_id
     task["color_theme"] = color_theme
     return json.dumps(task, ensure_ascii=False)
@@ -139,41 +133,14 @@ def handle_ingest_design_doc_draft(
         anti_slop = ""
     else:
         summary, tone, anti_slop, page_requests = draft_result
-    context_path = project_dir / PROJECT_DESIGN_DRAFT_CONTEXT_FILE
-    outline = None
-    if context_path.exists():
-        context = decode_signed_context(
-            context_path.read_text(encoding="utf-8"), project_dir
-        )
-        if (
-            context.get("kind") != "design_doc_draft"
-            or context.get("version") != 1
-            or context.get("project_id") != project_id
-        ):
-            raise ValueError("draft context does not match project")
-        outline = parse_outline_json(json.dumps(context["outline"], ensure_ascii=False))
-        if context.get("source") == "stored":
-            current = _load_outline(deps, project_id=project_id, outline_json="")
-            if asdict(current) != asdict(outline):
-                raise ValueError("Stale draft context: outline changed after prepare")
+    outline = _load_draft_context_outline(
+        deps, project_id=project_id, project_dir=project_dir
+    )
     if page_requests:
         if outline is None:
             # 준비 문맥을 도입하기 전에 저장된 프로젝트의 직접 수신도 지원한다.
             outline = _load_outline(deps, project_id=project_id, outline_json="")
-        seen: set[int] = set()
-        for request in page_requests:
-            number = request.number
-            if (
-                number is None
-                or number < 1
-                or number > len(outline.slides)
-                or request.title != outline.slides[number - 1].title
-                or number in seen
-            ):
-                raise ValueError(
-                    "page_requests must use unique valid outline numbers and exact titles"
-                )
-            seen.add(number)
+        _validate_page_requests(page_requests, outline)
     summary["color_theme"] = color_theme
     project_service.save_design_doc_md(
         project_dir,
@@ -215,30 +182,22 @@ def handle_prepare_design_slide(
     require_positive_slide_index(slide_index)
     outline = parse_outline_json(outline_json) if outline_json else None
     project_service = deps.project_service
-    if project_id:
-        project_id, project_dir = project_service.resolve_existing_project_dir(
-            project_id
-        )
-    elif outline is not None:
-        project_id, project_dir = project_service.resolve_project_dir()
-    else:
-        raise ValueError("Either outline_json or project_id must be provided.")
+    project_id, project_dir = _resolve_prepare_project(
+        project_service, project_id, outline
+    )
 
     if outline is None:
         outline = _load_outline(deps, project_id=project_id, outline_json="")
     if total_slides <= 0:
         total_slides = len(outline.slides)
 
-    if slide_index < 1 or slide_index > len(outline.slides):
-        raise ValueError(
-            f"Invalid slide_index: {slide_index} (valid range: 1-{len(outline.slides)})"
-        )
+    _require_slide_in_range(slide_index, len(outline.slides))
     idx = slide_index - 1
     slide_outline = outline.slides[idx]
 
     design_summary = project_service.load_design_summary(project_dir)
-    directives = _directives_for(
-        project_service, project_dir, slide_index, slide_outline.title
+    directives = project_service.load_design_directives(
+        project_dir, slide_index, slide_outline.title
     )
     prev_outline = outline.slides[idx - 1] if idx > 0 else None
     next_outline = outline.slides[idx + 1] if idx + 1 < len(outline.slides) else None
@@ -336,7 +295,7 @@ def _ingest_design_slide_locked(
     deps: DesignDeps,
     *,
     project_id: str,
-    project_dir,
+    project_dir: Path,
     slide_index: int,
     spec_json: str,
     raw_slide_type: str,
@@ -376,7 +335,7 @@ def _ingest_design_slide_locked(
         "project_id": project_id,
         "slide_index": slide_index,
         "status": "success",
-        "slide_file": f"slide_{slide_index:02d}.json",
+        "slide_file": slide_filename(idx),
     }
     if slide_html_path:
         result["slide_html_path"] = slide_html_path
@@ -418,25 +377,18 @@ def handle_finalize_design_spec(
     project_service.renumber_design_spec_image_srcs(project_dir)
     project_service.update_step(project_dir, "design_spec")
 
+    slides = project_service.load_design_spec(project_dir).slides if slide_count else []
+
     slides_html_path: str | None = None
     if deps.slides_service is not None and slide_count > 0:
-        container_html = SlidesService._build_container_html(
-            slide_count, project_service.load_design_spec(project_dir).slides
-        )
+        container_html = SlidesService._build_container_html(slide_count, slides)
         path = project_dir / "slides.html"
         path.write_text(container_html, encoding="utf-8")
         slides_html_path = str(path)
         logger.info("slides.html container generated: %s", path)
 
     # overflow 저장 (클라이언트가 집계해 전달)
-    all_overflow: list[dict] = []
-    if overflow_json:
-        try:
-            parsed = json.loads(overflow_json)
-            if isinstance(parsed, list):
-                all_overflow = parsed
-        except json.JSONDecodeError:
-            logger.warning("finalize: overflow_json parse 실패, 무시")
+    all_overflow = _parse_overflow_json(overflow_json)
     if all_overflow:
         overflow_path = project_dir / "overflow.json"
         overflow_path.write_text(
@@ -447,20 +399,10 @@ def handle_finalize_design_spec(
     lint_result_dict: dict | None = None
     cross_layer_errors: list[dict] = []
     if slide_count > 0:
-        design_spec = project_service.load_design_spec(project_dir)
-        lint_result = lint_design_spec(design_spec.slides, stop_on_layer_error=True)
+        lint_result = lint_design_spec(slides, stop_on_layer_error=True)
         if lint_result.has_violations:
             lint_result_dict = lint_result.to_dict()
-        for slide_result in lint_result.slides:
-            for v in slide_result.violations:
-                if v.severity == "error" and v.layer == "cross":
-                    cross_layer_errors.append(
-                        {
-                            "slide_index": slide_result.slide_index,
-                            "rule": v.rule,
-                            "message": v.message,
-                        }
-                    )
+        cross_layer_errors = _cross_layer_errors(lint_result)
 
     resp: dict = {
         "design_spec_dir": str(project_dir / "design_spec"),
@@ -496,9 +438,103 @@ def handle_finalize_design_spec(
 # --- helpers ---
 
 
-def _directives_for(project_service, project_dir, slide_index: int, title: str) -> str:
-    """DESIGN.md 에서 해당 슬라이드의 디자인 지시(톤+페이지 요청)를 만든다."""
-    return project_service.load_design_directives(project_dir, slide_index, title)
+def _resolve_prepare_project(
+    project_service: ProjectService,
+    project_id: str,
+    inline_outline: OutlineResponse | None,
+) -> tuple[str, Path]:
+    """기존 프로젝트를 쓰거나, 인라인 아웃라인만 있으면 새 프로젝트를 만든다."""
+    if project_id:
+        return project_service.resolve_existing_project_dir(project_id)
+    if inline_outline is not None:
+        return project_service.resolve_project_dir()
+    raise ValueError("Either outline_json or project_id must be provided.")
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    """같은 디렉토리의 임시 파일을 거쳐 텍스트 파일을 원자적으로 교체한다."""
+    with tempfile.NamedTemporaryFile(
+        mode="w", dir=path.parent, encoding="utf-8", delete=False
+    ) as pending:
+        pending.write(text)
+    pending_path = Path(pending.name)
+    try:
+        pending_path.replace(path)
+    finally:
+        pending_path.unlink(missing_ok=True)
+
+
+def _load_draft_context_outline(
+    deps: DesignDeps, *, project_id: str, project_dir: Path
+) -> OutlineResponse | None:
+    """prepare 가 저장한 초안 준비 문맥을 검증하고 그 아웃라인을 돌려준다.
+
+    준비 문맥이 없으면 None. 저장된 아웃라인 기반 문맥은 prepare 이후 변경을 거부한다.
+    """
+    context_path = project_dir / PROJECT_DESIGN_DRAFT_CONTEXT_FILE
+    if not context_path.exists():
+        return None
+    context = decode_signed_context(
+        context_path.read_text(encoding="utf-8"), project_dir
+    )
+    if (
+        context.get("kind") != "design_doc_draft"
+        or context.get("version") != 1
+        or context.get("project_id") != project_id
+    ):
+        raise ValueError("draft context does not match project")
+    outline = parse_outline_json(json.dumps(context["outline"], ensure_ascii=False))
+    if context.get("source") == "stored":
+        current = _load_outline(deps, project_id=project_id, outline_json="")
+        if asdict(current) != asdict(outline):
+            raise ValueError("Stale draft context: outline changed after prepare")
+    return outline
+
+
+def _validate_page_requests(
+    page_requests: list[PageRequest], outline: OutlineResponse
+) -> None:
+    """페이지 요청이 아웃라인의 유일한 번호와 정확한 제목을 가리키는지 검증한다."""
+    seen: set[int] = set()
+    for request in page_requests:
+        number = request.number
+        if (
+            number is None
+            or number < 1
+            or number > len(outline.slides)
+            or request.title != outline.slides[number - 1].title
+            or number in seen
+        ):
+            raise ValueError(
+                "page_requests must use unique valid outline numbers and exact titles"
+            )
+        seen.add(number)
+
+
+def _parse_overflow_json(overflow_json: str) -> list[dict]:
+    """클라이언트가 모은 overflow 배열을 읽고, 형식이 다르면 무시한다."""
+    if not overflow_json:
+        return []
+    try:
+        parsed = json.loads(overflow_json)
+    except json.JSONDecodeError:
+        logger.warning("finalize: overflow_json parse 실패, 무시")
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def _cross_layer_errors(lint_result: LintResult) -> list[dict]:
+    """덱 lint 결과에서 cross layer error 만 응답용으로 추린다."""
+    return [
+        {
+            "slide_index": slide_result.slide_index,
+            "rule": violation.rule,
+            "message": violation.message,
+        }
+        for slide_result in lint_result.slides
+        for violation in slide_result.violations
+        if violation.severity == "error" and violation.layer == "cross"
+    ]
 
 
 def _load_outline(
@@ -530,8 +566,8 @@ def _slide_schema_identity(slide_type: str | None) -> str:
     return _schema_identity(model.model_json_schema())
 
 
-def _slide_revision(project_dir, idx: int) -> str:
-    path = project_dir / "design_spec" / f"slide_{idx + 1:02d}.json"
+def _slide_revision(project_dir: Path, idx: int) -> str:
+    path = project_dir / "design_spec" / slide_filename(idx)
     if not path.exists():
         return "missing"
     return hashlib.sha256(path.read_bytes()).hexdigest()

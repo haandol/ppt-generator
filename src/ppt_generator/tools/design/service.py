@@ -17,6 +17,7 @@ import json
 import logging
 import re
 from dataclasses import asdict, replace
+from typing import TypeVar
 
 from ppt_generator.interfaces.constants import (
     BACKFILL_DESIGN_DOC_SYSTEM_PROMPT,
@@ -74,6 +75,8 @@ from ppt_generator.tools.design.summary import (
 
 logger = logging.getLogger(__name__)
 
+_ElementT = TypeVar("_ElementT", PptxTextBox, PptxShape)
+
 
 class DesignService:
     """슬라이드 아웃라인으로부터 PptxSlideSpec 을 생성하기 위한 prepare/ingest 서비스."""
@@ -108,26 +111,21 @@ class DesignService:
         adjacent_context = self._adjacent_context_section(prev_outline, next_outline)
         slide_type_instruction = self._slide_type_instruction(slide_outline.slide_type)
 
+        prompt_fields = {
+            "slide_index": slide_index,
+            "total_slides": total_slides,
+            "outline_json": outline_json,
+            "color_theme": color_theme,
+            "adjacent_context": adjacent_context,
+            "slide_type_instruction": slide_type_instruction,
+        }
         if design_summary:
-            summary_text = json.dumps(design_summary, ensure_ascii=False, indent=2)
             prompt = DESIGN_SPEC_BATCH_USER_PROMPT_TEMPLATE.format(
-                slide_index=slide_index,
-                total_slides=total_slides,
-                design_summary=summary_text,
-                outline_json=outline_json,
-                color_theme=color_theme,
-                adjacent_context=adjacent_context,
-                slide_type_instruction=slide_type_instruction,
+                design_summary=json.dumps(design_summary, ensure_ascii=False, indent=2),
+                **prompt_fields,
             )
         else:
-            prompt = DESIGN_SPEC_USER_PROMPT_TEMPLATE.format(
-                slide_index=slide_index,
-                total_slides=total_slides,
-                outline_json=outline_json,
-                color_theme=color_theme,
-                adjacent_context=adjacent_context,
-                slide_type_instruction=slide_type_instruction,
-            )
+            prompt = DESIGN_SPEC_USER_PROMPT_TEMPLATE.format(**prompt_fields)
 
         if design_directives:
             prompt = prompt + "\n\n" + design_directives
@@ -376,33 +374,20 @@ class DesignService:
                 raise ValueError(
                     "LLM response missing textbox body for element_kind='textbox'."
                 )
-            new_tb = textbox_output_to_dataclass(output.textbox)
-            new_tb = replace(
-                new_tb,
-                component_id=component_id,
-                z_index=existing.z_index,
-                grid_cell=existing.grid_cell,
-                # 부분 수정은 애니메이션을 지정할 때만 바꾼다 (제거는 slide edit).
-                animation=new_tb.animation or existing.animation,
-            )
             new_textboxes = list(spec.textboxes)
-            new_textboxes[idx] = new_tb
+            new_textboxes[idx] = _preserve_element_metadata(
+                textbox_output_to_dataclass(output.textbox), existing, component_id
+            )
             new_spec = replace(spec, textboxes=new_textboxes)
         else:
             if output.shape is None:
                 raise ValueError(
                     "LLM response missing shape body for element_kind='shape'."
                 )
-            new_shape = shape_output_to_dataclass(output.shape)
-            new_shape = replace(
-                new_shape,
-                component_id=component_id,
-                z_index=existing.z_index,
-                grid_cell=existing.grid_cell,
-                animation=new_shape.animation or existing.animation,
-            )
             new_shapes = list(spec.shapes)
-            new_shapes[idx] = new_shape
+            new_shapes[idx] = _preserve_element_metadata(
+                shape_output_to_dataclass(output.shape), existing, component_id
+            )
             new_spec = replace(spec, shapes=new_shapes)
 
         return derive_spec_layout_bboxes(new_spec)
@@ -444,29 +429,20 @@ class DesignService:
         if prev_outline is None and next_outline is None:
             return ""
 
-        def _summarize(outline: SlideOutline) -> dict:
-            return _outline_prompt_data(outline, include_notes=False)
-
         parts: list[str] = ["<adjacent_slides>"]
-        if prev_outline is not None:
-            prev_json = json.dumps(
-                _summarize(prev_outline), ensure_ascii=False, indent=2
-            )
-            parts.append(f"<previous_slide>\n{prev_json}\n</previous_slide>")
-        if next_outline is not None:
-            next_json = json.dumps(
-                _summarize(next_outline), ensure_ascii=False, indent=2
-            )
-            parts.append(f"<next_slide>\n{next_json}\n</next_slide>")
+        for tag, outline in (
+            ("previous_slide", prev_outline),
+            ("next_slide", next_outline),
+        ):
+            if outline is not None:
+                summary_json = json.dumps(
+                    _outline_prompt_data(outline, include_notes=False),
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                parts.append(f"<{tag}>\n{summary_json}\n</{tag}>")
         parts.append("</adjacent_slides>")
         return "\n".join(parts)
-
-    @staticmethod
-    def find_element_by_component_id(
-        spec: PptxSlideSpec, component_id: str
-    ) -> tuple[str, int, PptxTextBox | PptxShape]:
-        """대상 component_id 의 element 를 찾아 (kind, index, element) 반환."""
-        return _find_element_by_component_id(spec, component_id)
 
     @staticmethod
     def _outline_to_json(slide: SlideOutline) -> str:
@@ -476,6 +452,20 @@ class DesignService:
             ensure_ascii=False,
             indent=2,
         )
+
+
+def _preserve_element_metadata(
+    new_element: _ElementT, existing: PptxTextBox | PptxShape, component_id: str
+) -> _ElementT:
+    """LLM 이 다시 만든 element 에 기존 링크·순서·애니메이션 메타를 옮긴다."""
+    return replace(
+        new_element,
+        component_id=component_id,
+        z_index=existing.z_index,
+        grid_cell=existing.grid_cell,
+        # 부분 수정은 애니메이션을 지정할 때만 바꾼다 (제거는 slide edit).
+        animation=new_element.animation or existing.animation,
+    )
 
 
 def _outline_prompt_data(slide: SlideOutline, *, include_notes: bool = True) -> dict:

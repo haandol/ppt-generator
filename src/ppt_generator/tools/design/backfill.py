@@ -10,6 +10,7 @@ from typing import NoReturn
 from ppt_generator.interfaces.output_models.layout import grid_plan_from_output
 from ppt_generator.interfaces.output_models.modification import (
     BackfillDesignDocOutput,
+    BackfillElementRef,
     BackfillNode,
 )
 from ppt_generator.interfaces.schemas import (
@@ -18,6 +19,7 @@ from ppt_generator.interfaces.schemas import (
     LayoutNode,
     PptxShape,
     PptxSlideSpec,
+    PptxTextBox,
 )
 
 logger = logging.getLogger(__name__)
@@ -94,8 +96,59 @@ def _apply_backfill_output(
       - leaf component bbox = 참조한 element bbox
       - section/group bbox = 자식 bbox 의 axis-aligned 합집합
     """
+    nodes_by_id = _index_backfill_nodes(output.nodes)
+    tb_to_component, sh_to_component = _map_component_refs(spec, output.nodes)
+
+    # parent → children 인덱스 (입력 순서 유지)
+    children_of: dict[str, list[str]] = {}
+    order: list[str] = []
+    for n in output.nodes:
+        order.append(n.id)
+        children_of.setdefault(n.parent_id or "", []).append(n.id)
+
+    bbox_of = _union_bboxes(spec, output.nodes, order, children_of)
+    finalized = _build_layout_nodes(spec, nodes_by_id, order, children_of, bbox_of)
+
+    roots: list[LayoutNode] = [
+        finalized[nid] for nid in order if not (nodes_by_id[nid].parent_id or "")
+    ]
+    new_design_doc = DesignDoc(
+        topic=output.topic,
+        layout_summary=output.layout_summary,
+        layout=roots,
+    )
+
+    # textbox/shape 에 component_id 채우기
+    new_textboxes = [
+        replace(tb, component_id=tb_to_component.get(i))
+        for i, tb in enumerate(spec.textboxes)
+    ]
+    new_shapes = [
+        replace(s, component_id=sh_to_component.get(i))
+        for i, s in enumerate(spec.shapes)
+    ]
+
+    # grid_plan 백필 — LLM 이 grid_layout/cell_assignment 를 출력했을
+    # 때만 채운다. 그렇지 않으면 기존 spec.grid_plan 유지 (보통 None).
+    new_grid_plan: GridPlan | None = spec.grid_plan
+    if output.grid_layout is not None:
+        new_grid_plan = grid_plan_from_output(
+            output.grid_layout, output.cell_assignment
+        )
+
+    return replace(
+        spec,
+        textboxes=new_textboxes,
+        shapes=new_shapes,
+        design_doc=new_design_doc,
+        grid_plan=new_grid_plan,
+    )
+
+
+def _index_backfill_nodes(nodes: list[BackfillNode]) -> dict[str, BackfillNode]:
+    """노드 id 의 유일성과 parent_id 참조를 검증하고 id 색인을 만든다."""
     nodes_by_id: dict[str, BackfillNode] = {}
-    for ni, n in enumerate(output.nodes):
+    for ni, n in enumerate(nodes):
         if not n.id:
             _backfill_fail(
                 "backfill output contains a node with empty id",
@@ -111,8 +164,7 @@ def _apply_backfill_output(
             )
         nodes_by_id[n.id] = n
 
-    # parent 검증
-    for n in output.nodes:
+    for n in nodes:
         pid = n.parent_id or ""
         if pid and pid not in nodes_by_id:
             _backfill_fail(
@@ -121,11 +173,19 @@ def _apply_backfill_output(
                 parent_id=pid,
                 known_ids=sorted(nodes_by_id.keys()),
             )
+    return nodes_by_id
 
-    # leaf 의 element_ref 검증 + 매핑 수집
+
+def _map_component_refs(
+    spec: PptxSlideSpec, nodes: list[BackfillNode]
+) -> tuple[dict[int, str], dict[int, str]]:
+    """component leaf 의 element_ref 를 검증해 (textbox, shape) → component 매핑을 만든다.
+
+    모든 textbox 와 decorative 가 아닌 모든 shape 는 정확히 하나의 leaf 에 매핑되어야 한다.
+    """
     tb_to_component: dict[int, str] = {}
     sh_to_component: dict[int, str] = {}
-    for n in output.nodes:
+    for n in nodes:
         if n.kind != "component":
             continue
         if n.element_ref is None:
@@ -135,43 +195,23 @@ def _apply_backfill_output(
             )
         ref = n.element_ref
         if ref.kind == "textbox":
-            if ref.index >= len(spec.textboxes):
-                _backfill_fail(
-                    f"component {n.id!r} references textbox#{ref.index} but slide "
-                    f"has {len(spec.textboxes)} textboxes",
-                    node_id=n.id,
-                    ref_kind=ref.kind,
-                    ref_index=ref.index,
-                    textbox_count=len(spec.textboxes),
-                )
-            if ref.index in tb_to_component:
-                _backfill_fail(
-                    f"textbox#{ref.index} is referenced by multiple components: "
-                    f"{tb_to_component[ref.index]!r} and {n.id!r}",
-                    ref_index=ref.index,
-                    first_node=tb_to_component[ref.index],
-                    second_node=n.id,
-                )
-            tb_to_component[ref.index] = n.id
+            _claim_element_ref(
+                tb_to_component,
+                node_id=n.id,
+                kind="textbox",
+                index=ref.index,
+                count=len(spec.textboxes),
+                plural="textboxes",
+            )
         else:
-            if ref.index >= len(spec.shapes):
-                _backfill_fail(
-                    f"component {n.id!r} references shape#{ref.index} but slide "
-                    f"has {len(spec.shapes)} shapes",
-                    node_id=n.id,
-                    ref_kind=ref.kind,
-                    ref_index=ref.index,
-                    shape_count=len(spec.shapes),
-                )
-            if ref.index in sh_to_component:
-                _backfill_fail(
-                    f"shape#{ref.index} is referenced by multiple components: "
-                    f"{sh_to_component[ref.index]!r} and {n.id!r}",
-                    ref_index=ref.index,
-                    first_node=sh_to_component[ref.index],
-                    second_node=n.id,
-                )
-            sh_to_component[ref.index] = n.id
+            _claim_element_ref(
+                sh_to_component,
+                node_id=n.id,
+                kind="shape",
+                index=ref.index,
+                count=len(spec.shapes),
+                plural="shapes",
+            )
 
     # 모든 textbox 가 매핑되었는지 확인 (decorative 가 textbox 일 수는 없음)
     missing_tb = [i for i in range(len(spec.textboxes)) if i not in tb_to_component]
@@ -192,29 +232,63 @@ def _apply_backfill_output(
             f"backfill missed non-decorative shape indices: {missing_sh}",
             missing_shape_indices=missing_sh,
         )
+    return tb_to_component, sh_to_component
 
-    # 1) component leaf bbox 계산
-    leaf_bboxes: dict[str, tuple[float, float, float, float]] = {}
-    for n in output.nodes:
+
+def _claim_element_ref(
+    claimed: dict[int, str],
+    *,
+    node_id: str,
+    kind: str,
+    index: int,
+    count: int,
+    plural: str,
+) -> None:
+    """element 참조가 범위 안이고 아직 다른 component 에 속하지 않았는지 확인한다."""
+    if index >= count:
+        _backfill_fail(
+            f"component {node_id!r} references {kind}#{index} but slide "
+            f"has {count} {plural}",
+            node_id=node_id,
+            ref_kind=kind,
+            ref_index=index,
+            **{f"{kind}_count": count},
+        )
+    if index in claimed:
+        _backfill_fail(
+            f"{kind}#{index} is referenced by multiple components: "
+            f"{claimed[index]!r} and {node_id!r}",
+            ref_index=index,
+            first_node=claimed[index],
+            second_node=node_id,
+        )
+    claimed[index] = node_id
+
+
+def _referenced_element(
+    spec: PptxSlideSpec, ref: BackfillElementRef
+) -> PptxTextBox | PptxShape:
+    """검증된 element_ref 가 가리키는 textbox/shape 를 반환한다."""
+    if ref.kind == "textbox":
+        return spec.textboxes[ref.index]
+    return spec.shapes[ref.index]
+
+
+def _union_bboxes(
+    spec: PptxSlideSpec,
+    nodes: list[BackfillNode],
+    order: list[str],
+    children_of: dict[str, list[str]],
+) -> dict[str, tuple[float, float, float, float]]:
+    """leaf 는 참조 element bbox, 상위 노드는 자식 bbox 합집합으로 계산한다."""
+    bbox_of: dict[str, tuple[float, float, float, float]] = {}
+    for n in nodes:
         if n.kind != "component":
             continue
-        ref = n.element_ref
-        if ref.kind == "textbox":
-            tb = spec.textboxes[ref.index]
-            leaf_bboxes[n.id] = (tb.left_px, tb.top_px, tb.width_px, tb.height_px)
-        else:
-            sh = spec.shapes[ref.index]
-            leaf_bboxes[n.id] = (sh.left_px, sh.top_px, sh.width_px, sh.height_px)
+        el = _referenced_element(spec, n.element_ref)
+        bbox_of[n.id] = (el.left_px, el.top_px, el.width_px, el.height_px)
 
-    # 2) parent → children 인덱스 (입력 순서 유지)
-    children_of: dict[str, list[str]] = {}
-    order: list[str] = []
-    for n in output.nodes:
-        order.append(n.id)
-        children_of.setdefault(n.parent_id or "", []).append(n.id)
-
-    # 3) post-order 로 bbox 합집합
-    bbox_of: dict[str, tuple[float, float, float, float]] = dict(leaf_bboxes)
+    # post-order 로 bbox 합집합
     pending = list(order)
     while pending:
         progress = False
@@ -246,8 +320,17 @@ def _apply_backfill_output(
                 f"backfill tree has cycle or dangling parent_id: pending={pending}",
                 pending_ids=pending,
             )
+    return bbox_of
 
-    # 4) LayoutNode 트리 구성 (post-order, frozen dataclass replace)
+
+def _build_layout_nodes(
+    spec: PptxSlideSpec,
+    nodes_by_id: dict[str, BackfillNode],
+    order: list[str],
+    children_of: dict[str, list[str]],
+    bbox_of: dict[str, tuple[float, float, float, float]],
+) -> dict[str, LayoutNode]:
+    """post-order 로 frozen LayoutNode 트리를 구성한다."""
     finalized: dict[str, LayoutNode] = {}
     pending = list(order)
     while pending:
@@ -257,15 +340,12 @@ def _apply_backfill_output(
             if all(k in finalized for k in kids):
                 src = nodes_by_id[nid]
                 left, top, width, height = bbox_of[nid]
+                # leaf 의 cell_id 는 textbox/shape 의 grid_cell 에서 가져온다.
+                # imported 슬라이드는 None 이므로 빈 문자열을 유지한다.
                 cell_id = ""
-                # leaf 의 component_id 는 textbox/shape 의 grid_cell 에서 가져오면
-                # imported 슬라이드는 None 이므로 그대로 빈 문자열 유지
-                ref = src.element_ref
-                if ref is not None:
-                    if ref.kind == "textbox":
-                        cell_id = spec.textboxes[ref.index].grid_cell or ""
-                    else:
-                        cell_id = spec.shapes[ref.index].grid_cell or ""
+                if src.element_ref is not None:
+                    element = _referenced_element(spec, src.element_ref)
+                    cell_id = element.grid_cell or ""
                 finalized[nid] = LayoutNode(
                     id=nid,
                     kind=src.kind,
@@ -285,38 +365,4 @@ def _apply_backfill_output(
                 "backfill tree finalization failed (cycle or unresolvable parent)",
                 pending_ids=pending,
             )
-
-    roots: list[LayoutNode] = [
-        finalized[nid] for nid in order if not (nodes_by_id[nid].parent_id or "")
-    ]
-    new_design_doc = DesignDoc(
-        topic=output.topic,
-        layout_summary=output.layout_summary,
-        layout=roots,
-    )
-
-    # 5) textbox/shape 에 component_id 채우기
-    new_textboxes = [
-        replace(tb, component_id=tb_to_component.get(i))
-        for i, tb in enumerate(spec.textboxes)
-    ]
-    new_shapes = [
-        replace(s, component_id=sh_to_component.get(i))
-        for i, s in enumerate(spec.shapes)
-    ]
-
-    # 6) grid_plan 백필 — LLM 이 grid_layout/cell_assignment 를 출력했을
-    # 때만 채운다. 그렇지 않으면 기존 spec.grid_plan 유지 (보통 None).
-    new_grid_plan: GridPlan | None = spec.grid_plan
-    if output.grid_layout is not None:
-        new_grid_plan = grid_plan_from_output(
-            output.grid_layout, output.cell_assignment
-        )
-
-    return replace(
-        spec,
-        textboxes=new_textboxes,
-        shapes=new_shapes,
-        design_doc=new_design_doc,
-        grid_plan=new_grid_plan,
-    )
+    return finalized

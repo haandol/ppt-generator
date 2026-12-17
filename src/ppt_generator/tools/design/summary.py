@@ -40,9 +40,9 @@ def extract_design_summary(spec: PptxSlideSpec) -> dict:
 
     return {
         "background_color": spec.background_color or None,
-        "text_colors": sorted(text_colors) if text_colors else [],
+        "text_colors": sorted(text_colors),
         "title_font_pt": title_font,
         "body_font_pt": body_font,
-        "card_fills": sorted(card_fills) if card_fills else [],
-        "card_borders": sorted(card_borders) if card_borders else [],
+        "card_fills": sorted(card_fills),
+        "card_borders": sorted(card_borders),
     }

@@ -20,7 +20,10 @@ from ppt_generator.tools.design.edit_context import (
     project_revision,
     save_receipt,
 )
-from ppt_generator.tools.design.handlers.edit_validation import _raise_validation
+from ppt_generator.tools.design.handlers.edit_validation import (
+    _raise_validation,
+    _require_slide_in_range,
+)
 
 if TYPE_CHECKING:
     from ppt_generator.tools.design.handlers.deps import DesignDeps
@@ -164,11 +167,9 @@ def handle_ingest_backfill(
     require_positive_slide_index(slide_index)
     project_service = deps.project_service
     _, project_dir = project_service.resolve_existing_project_dir(project_id)
-    slide_count = project_service.get_design_spec_slide_count(project_dir)
-    if slide_index > slide_count:
-        raise ValueError(
-            f"Invalid slide_index: {slide_index} (valid range: 1-{slide_count})"
-        )
+    _require_slide_in_range(
+        slide_index, project_service.get_design_spec_slide_count(project_dir)
+    )
     idx = slide_index - 1
     spec = project_service.load_design_spec_slide(project_dir, idx)
 
@@ -235,11 +236,9 @@ def handle_ingest_modify_component(
         if project_revision(project_dir) != context.get("revision"):
             raise ValueError("Stale edit_context: project changed after prepare")
 
-        slide_count = project_service.get_design_spec_slide_count(project_dir)
-        if slide_index > slide_count:
-            raise ValueError(
-                f"Invalid slide_index: {slide_index} (valid range: 1-{slide_count})"
-            )
+        _require_slide_in_range(
+            slide_index, project_service.get_design_spec_slide_count(project_dir)
+        )
 
         from ppt_generator.interfaces import bg_image_utils
 

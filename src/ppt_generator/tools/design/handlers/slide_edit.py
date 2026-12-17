@@ -43,29 +43,12 @@ def handle_prepare_slide_edit(
     color_theme: str,
 ) -> str:
     """add/update 슬라이드 생성 태스크와 불변 편집 컨텍스트를 조립한다."""
-    if action not in ("add", "update"):
-        _raise_validation(
-            "prepare_slide_edit",
-            f"action must be 'add' or 'update': {action}",
-            project_id=project_id,
-            action=action,
-            slide_index=slide_index,
-        )
-
-    if not project_id:
-        _raise_validation("prepare_slide_edit", "project_id is required")
-    if action == "add" and slide_index != -1 and slide_index < 1:
-        _raise_validation(
-            "prepare_slide_edit",
-            "add slide_index must be -1 or >= 1",
-            slide_index=slide_index,
-        )
-    if action == "update" and slide_index < 1:
-        _raise_validation(
-            "prepare_slide_edit",
-            "update slide_index must be >= 1",
-            slide_index=slide_index,
-        )
+    _validate_edit_request(
+        "prepare_slide_edit",
+        project_id=project_id,
+        action=action,
+        slide_index=slide_index,
+    )
 
     project_service = deps.project_service
     project_id, project_dir = project_service.resolve_existing_project_dir(project_id)
@@ -140,28 +123,12 @@ def handle_ingest_slide_edit(
     color_theme: str,
 ) -> str:
     """생성 결과를 검증한 뒤 add/update를 원자적·멱등적으로 커밋한다."""
-    if action not in ("add", "update"):
-        _raise_validation(
-            "ingest_slide_edit",
-            f"action must be 'add' or 'update': {action}",
-            project_id=project_id,
-            action=action,
-        )
-
-    if not project_id:
-        _raise_validation("ingest_slide_edit", "project_id is required")
-    if action == "add" and slide_index != -1 and slide_index < 1:
-        _raise_validation(
-            "ingest_slide_edit",
-            "add slide_index must be -1 or >= 1",
-            slide_index=slide_index,
-        )
-    if action == "update" and slide_index < 1:
-        _raise_validation(
-            "ingest_slide_edit",
-            "update slide_index must be >= 1",
-            slide_index=slide_index,
-        )
+    _validate_edit_request(
+        "ingest_slide_edit",
+        project_id=project_id,
+        action=action,
+        slide_index=slide_index,
+    )
 
     project_service = deps.project_service
     _, project_dir = project_service.resolve_existing_project_dir(project_id)
@@ -332,17 +299,14 @@ def _prepare_add(
             slide_count=slide_count,
         )
 
-    outline_data = {
-        "title": title,
-        "content_summary": content_summary,
-        "component_hint": component_hint,
-        "slide_type": slide_type,
-        "speaker_notes": speaker_notes,
-    }
-    outline_json = json.dumps(outline_data, ensure_ascii=False)
-
-    outline = parse_outline_json(outline_json)
-    slide_outline = outline.slides[0]
+    outline_data = _outline_data(
+        title=title,
+        content_summary=content_summary,
+        component_hint=component_hint,
+        slide_type=slide_type,
+        speaker_notes=speaker_notes,
+    )
+    slide_outline = _parse_slide_outline(outline_data)
 
     prev_outline = None
     next_outline = None
@@ -412,16 +376,15 @@ def _prepare_update(
         or project_service.load_design_spec_slide(project_dir, idx).speaker_notes
     )
     if title and content_summary:
-        outline_data = {
-            "title": title,
-            "content_summary": content_summary,
-            "component_hint": component_hint,
-            "slide_type": slide_type,
-            "speaker_notes": speaker_notes or existing_notes,
-        }
-        slide_outline = parse_outline_json(
-            json.dumps(outline_data, ensure_ascii=False)
-        ).slides[0]
+        slide_outline = _parse_slide_outline(
+            _outline_data(
+                title=title,
+                content_summary=content_summary,
+                component_hint=component_hint,
+                slide_type=slide_type,
+                speaker_notes=speaker_notes or existing_notes,
+            )
+        )
         if content_summary == existing_outline.content_summary:
             slide_outline = replace(
                 slide_outline,
@@ -457,14 +420,14 @@ def _load_outline_for_edit(
     try:
         raw = project_service.load_outline_slide(project_dir, index)
     except (FileNotFoundError, IndexError):
-        raw = json.dumps(
-            {
-                "title": "",
-                "content_summary": "",
-                "component_hint": "bullets",
-                "slide_type": "content",
-                "speaker_notes": "",
-            }
+        return _parse_slide_outline(
+            _outline_data(
+                title="",
+                content_summary="",
+                component_hint="bullets",
+                slide_type="content",
+                speaker_notes="",
+            )
         )
     return parse_outline_json(raw).slides[0]
 
@@ -474,3 +437,54 @@ def _directives_for(
 ) -> str:
     """DESIGN.md 에서 해당 슬라이드의 디자인 지시(톤+페이지 요청)를 만든다."""
     return project_service.load_design_directives(project_dir, slide_index, title)
+
+
+def _validate_edit_request(
+    tool: str,
+    *,
+    project_id: str,
+    action: str,
+    slide_index: int,
+) -> None:
+    """prepare/ingest 가 공유하는 action·project_id·slide_index 입력 검증."""
+    if action not in ("add", "update"):
+        _raise_validation(
+            tool,
+            f"action must be 'add' or 'update': {action}",
+            project_id=project_id,
+            action=action,
+            slide_index=slide_index,
+        )
+    if not project_id:
+        _raise_validation(tool, "project_id is required")
+    if action == "add" and slide_index != -1 and slide_index < 1:
+        _raise_validation(
+            tool, "add slide_index must be -1 or >= 1", slide_index=slide_index
+        )
+    if action == "update" and slide_index < 1:
+        _raise_validation(
+            tool, "update slide_index must be >= 1", slide_index=slide_index
+        )
+
+
+def _outline_data(
+    *,
+    title: str,
+    content_summary: str,
+    component_hint: str,
+    slide_type: str,
+    speaker_notes: str,
+) -> dict[str, str]:
+    """편집 요청 필드로 단일 슬라이드 아웃라인 dict 를 만든다."""
+    return {
+        "title": title,
+        "content_summary": content_summary,
+        "component_hint": component_hint,
+        "slide_type": slide_type,
+        "speaker_notes": speaker_notes,
+    }
+
+
+def _parse_slide_outline(outline_data: dict[str, str]) -> SlideOutline:
+    """아웃라인 dict 를 저장 경로와 같은 파서로 정규화한다."""
+    return parse_outline_json(json.dumps(outline_data, ensure_ascii=False)).slides[0]

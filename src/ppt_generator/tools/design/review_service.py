@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict
 
 from ppt_generator.interfaces.constants import (
     DECK_REVIEW_SYSTEM_PROMPT,
@@ -20,7 +20,12 @@ from ppt_generator.interfaces.output_models.review import (
     DeckReviewOutput,
     DesignReviewOutput,
 )
-from ppt_generator.interfaces.schemas import DesignSpec, OutlineResponse, PptxSlideSpec
+from ppt_generator.interfaces.schemas import (
+    DesignSpec,
+    OutlineResponse,
+    PptxParagraph,
+    PptxSlideSpec,
+)
 from ppt_generator.interfaces.spec_utils import lint_slide_spec
 from ppt_generator.interfaces.spec_utils.lint_types import SlideLintResult
 from ppt_generator.interfaces.spec_utils.serializer import slide_spec_to_json
@@ -119,20 +124,6 @@ class DesignReviewService:
     def ingest_deck(self, output_json: str | dict) -> DeckReviewOutput:
         """클라이언트가 생성한 덱 전체 review 결과를 검증한다."""
         return validate_llm_output(DeckReviewOutput, output_json)
-
-    @staticmethod
-    def format_feedback(review_output: DesignReviewOutput) -> str:
-        """리뷰 이슈를 재생성 프롬프트에 추가할 피드백 텍스트로 변환한다."""
-        return DesignReviewService.format_issue_feedback(
-            [
-                {
-                    "severity": issue.severity,
-                    "rule_id": issue.rule_id,
-                    "description": issue.description,
-                }
-                for issue in review_output.issues
-            ]
-        )
 
     @staticmethod
     def format_issue_feedback(issues: list[dict]) -> str:
@@ -240,36 +231,25 @@ def _format_lint_block(lint_result: SlideLintResult) -> str:
     return "\n".join(lines)
 
 
-@dataclass
-class ReviewResult:
-    """리뷰 결과. review_issues에 발견된 이슈 목록을 담는다."""
-
-    spec: PptxSlideSpec
-    regenerated: bool = False
-    review_issues: list[dict] = field(default_factory=list)
-
-
 def _visible_text(spec: PptxSlideSpec) -> list[str]:
     """덱 review에 필요한 화면 텍스트만 순서대로 추출한다."""
     values: list[str] = []
     for textbox in spec.textboxes:
-        text = " ".join(
-            run.text.strip()
-            for paragraph in textbox.paragraphs
-            for run in paragraph.runs
-            if run.text.strip()
-        )
-        if text:
+        if text := _joined_run_text(textbox.paragraphs):
             values.append(text)
     for shape in spec.shapes:
         if shape.text and shape.text.strip():
             values.append(shape.text.strip())
-        text = " ".join(
-            run.text.strip()
-            for paragraph in shape.paragraphs
-            for run in paragraph.runs
-            if run.text.strip()
-        )
-        if text:
+        if text := _joined_run_text(shape.paragraphs):
             values.append(text)
     return values
+
+
+def _joined_run_text(paragraphs: list[PptxParagraph]) -> str:
+    """비어 있지 않은 런 텍스트를 공백 하나로 이어 붙인다."""
+    return " ".join(
+        run.text.strip()
+        for paragraph in paragraphs
+        for run in paragraph.runs
+        if run.text.strip()
+    )

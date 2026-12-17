@@ -20,42 +20,62 @@ from ppt_generator.tools.project.service import ProjectService
 logger = logging.getLogger(__name__)
 
 
+def _clamp(value: int, low: int, high: int) -> int:
+    """값을 [low, high] 범위로 제한한다."""
+    return max(low, min(high, value))
+
+
+def _build_request(
+    topic: str,
+    purpose: str,
+    audience_type: str,
+    presentation_minutes: int,
+    num_slides: int,
+    presenter_name: str,
+    presenter_title: str,
+    presenter_org: str,
+) -> OutlineRequest:
+    """도구 입력을 허용 범위로 정규화해 아웃라인 요청을 만든다.
+
+    num_slides 가 0 이하이면 발표 시간에서 권장 슬라이드 수를 계산한다.
+    """
+    if audience_type not in VALID_AUDIENCE_TYPES:
+        audience_type = DEFAULT_AUDIENCE_TYPE
+    presentation_minutes = _clamp(
+        presentation_minutes, MIN_PRESENTATION_MINUTES, MAX_PRESENTATION_MINUTES
+    )
+    if num_slides <= 0:
+        num_slides = presentation_minutes // 2 + 2
+    num_slides = _clamp(num_slides, MIN_NUM_SLIDES, MAX_NUM_SLIDES)
+    return OutlineRequest(
+        topic=topic,
+        num_slides=num_slides,
+        audience_type=audience_type,
+        presentation_minutes=presentation_minutes,
+        purpose=purpose,
+        presenter_name=presenter_name,
+        presenter_title=presenter_title,
+        presenter_org=presenter_org,
+    )
+
+
+def _request_from_metadata(metadata: ProjectMetadata) -> OutlineRequest:
+    """prepare 때 저장한 프로젝트 메타데이터로 원래 아웃라인 요청을 복원한다."""
+    return OutlineRequest(
+        topic=metadata.topic,
+        num_slides=metadata.num_slides,
+        audience_type=metadata.audience_type,
+        presentation_minutes=metadata.presentation_minutes,
+        purpose=metadata.purpose,
+        presenter_name=metadata.presenter_name,
+        presenter_title=metadata.presenter_title,
+        presenter_org=metadata.presenter_org,
+    )
+
+
 def register_outline_tools(
     mcp: FastMCP, outline_service: OutlineService, project_service: ProjectService
 ) -> None:
-    def _build_request(
-        topic: str,
-        purpose: str,
-        audience_type: str,
-        presentation_minutes: int,
-        num_slides: int,
-        presenter_name: str,
-        presenter_title: str,
-        presenter_org: str,
-    ) -> OutlineRequest:
-        if audience_type not in VALID_AUDIENCE_TYPES:
-            audience_type = DEFAULT_AUDIENCE_TYPE
-        presentation_minutes = max(
-            MIN_PRESENTATION_MINUTES,
-            min(MAX_PRESENTATION_MINUTES, presentation_minutes),
-        )
-        if num_slides <= 0:
-            num_slides = max(
-                MIN_NUM_SLIDES, min(MAX_NUM_SLIDES, presentation_minutes // 2 + 2)
-            )
-        else:
-            num_slides = max(MIN_NUM_SLIDES, min(MAX_NUM_SLIDES, num_slides))
-        return OutlineRequest(
-            topic=topic,
-            num_slides=num_slides,
-            audience_type=audience_type,
-            presentation_minutes=presentation_minutes,
-            purpose=purpose,
-            presenter_name=presenter_name,
-            presenter_title=presenter_title,
-            presenter_org=presenter_org,
-        )
-
     @mcp.tool()
     def prepare_outline(
         topic: str,
@@ -154,16 +174,7 @@ def register_outline_tools(
         """
         _, project_dir = project_service.resolve_project_dir(project_id)
         metadata = project_service.load_metadata(project_dir)
-        request = OutlineRequest(
-            topic=metadata.topic,
-            num_slides=metadata.num_slides,
-            audience_type=metadata.audience_type,
-            presentation_minutes=metadata.presentation_minutes,
-            purpose=metadata.purpose,
-            presenter_name=metadata.presenter_name,
-            presenter_title=metadata.presenter_title,
-            presenter_org=metadata.presenter_org,
-        )
+        request = _request_from_metadata(metadata)
 
         response = outline_service.ingest(outline_json, request)
         actual_num_slides = len(response.slides)

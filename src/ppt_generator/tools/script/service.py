@@ -66,42 +66,58 @@ class SpeakerScriptService:
         _, project_dir = project_service.resolve_existing_project_dir(project_id)
         with project_edit_lock(project_dir):
             context = decode_signed_context(script_context, project_dir)
-            if (
-                context.get("kind") != "speaker_script"
-                or context.get("version") != 1
-                or context.get("project_id") != project_id
-            ):
-                raise ValueError("script_context does not match speaker script request")
-            if context.get("schema_fingerprint") != self._fingerprint(
-                SpeakerScriptOutput.model_json_schema()
-            ):
-                raise ValueError("Stale script_context: response schema changed")
+            self._require_request_context(context, project_id)
             deck = self._load_deck(project_service, project_dir)
             if context.get("fingerprint") != self._fingerprint(deck):
                 raise ValueError("Stale script_context: deck changed; prepare again")
-            expected = set(range(1, len(deck["slides"]) + 1))
-            if {script.slide_index for script in output.scripts} != expected:
-                raise ValueError("speaker script must cover every slide exactly once")
-            notes = {
-                script.slide_index: script.speaker_notes for script in output.scripts
-            }
+            notes = self._notes_by_slide(output, len(deck["slides"]))
             with ProjectSnapshot(project_dir) as snapshot:
-                for slide in deck["slides"]:
-                    index = slide["slide_index"]
-                    slide["design_spec"]["speaker_notes"] = notes[index]
-                    self._write_json(
-                        project_dir / "design_spec" / slide_filename(index - 1),
-                        slide["design_spec"],
-                    )
-                    if slide["outline"] is not None:
-                        slide["outline"]["speaker_notes"] = notes[index]
-                        self._write_json(
-                            project_dir / "outline" / slide_filename(index - 1),
-                            slide["outline"],
-                        )
+                self._save_notes(project_dir, deck, notes)
                 result = self._export(project_id, project_dir, deck)
                 snapshot.commit()
             return {**result, "export_required": True}
+
+    def _save_notes(
+        self, project_dir: Path, deck: dict[str, Any], notes: dict[int, str]
+    ) -> None:
+        """디자인 스펙과 (있으면) 아웃라인 원본 JSON 의 노트만 교체해 저장한다."""
+        for slide in deck["slides"]:
+            index = slide["slide_index"]
+            slide["design_spec"]["speaker_notes"] = notes[index]
+            self._write_json(
+                project_dir / "design_spec" / slide_filename(index - 1),
+                slide["design_spec"],
+            )
+            if slide["outline"] is not None:
+                slide["outline"]["speaker_notes"] = notes[index]
+                self._write_json(
+                    project_dir / "outline" / slide_filename(index - 1),
+                    slide["outline"],
+                )
+
+    @classmethod
+    def _require_request_context(cls, context: dict[str, Any], project_id: str) -> None:
+        """서명된 준비 문맥이 이 프로젝트의 현재 응답 스키마로 발급됐는지 확인한다."""
+        if (
+            context.get("kind") != "speaker_script"
+            or context.get("version") != 1
+            or context.get("project_id") != project_id
+        ):
+            raise ValueError("script_context does not match speaker script request")
+        if context.get("schema_fingerprint") != cls._fingerprint(
+            SpeakerScriptOutput.model_json_schema()
+        ):
+            raise ValueError("Stale script_context: response schema changed")
+
+    @staticmethod
+    def _notes_by_slide(
+        output: SpeakerScriptOutput, slide_count: int
+    ) -> dict[int, str]:
+        """모든 슬라이드를 정확히 한 번씩 덮는 제출만 1-based 노트 맵으로 바꾼다."""
+        expected = set(range(1, slide_count + 1))
+        if {script.slide_index for script in output.scripts} != expected:
+            raise ValueError("speaker script must cover every slide exactly once")
+        return {script.slide_index: script.speaker_notes for script in output.scripts}
 
     def export(
         self, project_service: ProjectService, project_id: str

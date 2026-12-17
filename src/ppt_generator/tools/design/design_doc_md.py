@@ -337,12 +337,13 @@ def _parse_system_lines(lines: list[str]) -> dict:
             continue  # 모르는 키는 무시
         try:
             summary[key] = _coerce_value(key, value)
-        except Exception:
+        except ValueError:
             logger.warning("DESIGN.md: '%s' 값 파싱 실패, 무시: %r", raw_key, value)
     return summary
 
 
-def _coerce_value(key: str, value: str):
+def _coerce_value(key: str, value: str) -> str | int | list[str] | dict:
+    """정식 키에 맞춰 DESIGN.md 값을 변환한다. 숫자 파싱 실패는 ValueError."""
     if key in _LIST_KEYS:
         return [v.strip() for v in value.split(",") if v.strip()]
     if key in _INT_KEYS:
@@ -463,7 +464,7 @@ def _render_system_lines(summary: dict) -> list[str]:
     return out
 
 
-def _render_value(key: str, value) -> str:
+def _render_value(key: str, value: object) -> str:
     if key in _LIST_KEYS and isinstance(value, list):
         return ", ".join(str(v) for v in value)
     if key in _REGION_KEYS and isinstance(value, dict):

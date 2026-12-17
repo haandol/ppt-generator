@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -24,6 +25,9 @@ from ppt_generator.tools.design.edit_context import (
     decode_signed_context,
     encode_signed_context,
 )
+from ppt_generator.tools.design.handlers.edit_validation import (
+    _require_slide_in_range,
+)
 from ppt_generator.tools.design.review_service import DesignReviewService
 
 if TYPE_CHECKING:
@@ -39,25 +43,20 @@ def handle_prepare_review(
     slide_index: int,
 ) -> str:
     """단일 슬라이드 리뷰 태스크를 조립한다 (lint 를 힌트로 실어 보냄)."""
-    if deps.review_service is None:
-        raise ValueError("Review service is not configured.")
-
+    review_service = _require_review_service(deps)
     require_positive_slide_index(slide_index)
     project_service = deps.project_service
     _, project_dir = project_service.resolve_existing_project_dir(project_id)
-    slide_count = project_service.get_design_spec_slide_count(project_dir)
-
-    if slide_index < 1 or slide_index > slide_count:
-        raise ValueError(
-            f"Invalid slide_index: {slide_index} (valid range: 1-{slide_count})"
-        )
+    _require_slide_in_range(
+        slide_index, project_service.get_design_spec_slide_count(project_dir)
+    )
 
     idx = slide_index - 1
     spec = project_service.load_design_spec_slide(project_dir, idx)
     lint_result = lint_slide_spec(spec)
     directives = project_service.load_design_directives(project_dir, slide_index)
 
-    task = deps.review_service.prepare(
+    task = review_service.prepare(
         spec,
         slide_index=slide_index,
         lint_result=lint_result,
@@ -80,7 +79,7 @@ def handle_prepare_review(
             "version": 1,
             "project_id": project_id,
             "slide_index": slide_index,
-            "spec_fingerprint": _spec_fingerprint(spec),
+            "spec_fingerprint": slide_spec_fingerprint(spec),
             "design_directives": directives,
             "lint_issues": lint_issues,
         },
@@ -102,16 +101,13 @@ def handle_ingest_review(
     자동 재생성은 하지 않는다 (report-only). high-severity 이슈가 있으면 클라이언트가
     피드백을 담아 update-slide 로 재생성하도록 안내한다.
     """
-    if deps.review_service is None:
-        raise ValueError("Review service is not configured.")
+    review_service = _require_review_service(deps)
     require_positive_slide_index(slide_index)
     project_service = deps.project_service
     _, project_dir = project_service.resolve_existing_project_dir(project_id)
-    slide_count = project_service.get_design_spec_slide_count(project_dir)
-    if slide_index > slide_count:
-        raise ValueError(
-            f"Invalid slide_index: {slide_index} (valid range: 1-{slide_count})"
-        )
+    _require_slide_in_range(
+        slide_index, project_service.get_design_spec_slide_count(project_dir)
+    )
 
     context = decode_signed_context(review_context, project_dir)
     if (
@@ -122,7 +118,7 @@ def handle_ingest_review(
     ):
         raise ValueError("review_context does not match ingest request")
     current_spec = project_service.load_design_spec_slide(project_dir, slide_index - 1)
-    if context.get("spec_fingerprint") != _spec_fingerprint(current_spec):
+    if context.get("spec_fingerprint") != slide_spec_fingerprint(current_spec):
         raise ValueError("Stale review_context: slide changed after prepare")
     if context.get("design_directives", "") != project_service.load_design_directives(
         project_dir, slide_index
@@ -134,7 +130,7 @@ def handle_ingest_review(
     ):
         raise ValueError("Invalid review_context lint issues")
 
-    review_output = deps.review_service.ingest(review_json)
+    review_output = review_service.ingest(review_json)
     llm_issues = [
         {
             "source": "review",
@@ -170,18 +166,13 @@ def handle_ingest_review(
     return json.dumps(result, ensure_ascii=False)
 
 
-def _spec_fingerprint(spec) -> str:
-    return slide_spec_fingerprint(spec)
-
-
 def handle_prepare_deck_review(
     deps: DesignDeps,
     *,
     project_id: str,
 ) -> str:
     """덱 전체의 근거·서사·반복을 검토하는 read-only 태스크를 조립한다."""
-    if deps.review_service is None:
-        raise ValueError("Review service is not configured.")
+    review_service = _require_review_service(deps)
     project_service = deps.project_service
     _, project_dir = project_service.resolve_existing_project_dir(project_id)
     outline_json = project_service.load_outline(project_dir)
@@ -190,7 +181,7 @@ def handle_prepare_deck_review(
     metadata = project_service.load_metadata(project_dir)
     review_inputs = _deck_review_inputs(project_dir, metadata)
     fingerprint = _deck_fingerprint(outline_json, design_spec, review_inputs)
-    task = deps.review_service.prepare_deck(
+    task = review_service.prepare_deck(
         outline,
         design_spec,
         presentation_minutes=metadata.presentation_minutes,
@@ -218,8 +209,7 @@ def handle_ingest_deck_review(
     review_context: str,
 ) -> str:
     """덱 전체 review 결과를 검증해 의미 변경 필요 여부를 보고한다."""
-    if deps.review_service is None:
-        raise ValueError("Review service is not configured.")
+    review_service = _require_review_service(deps)
     project_service = deps.project_service
     _, project_dir = project_service.resolve_existing_project_dir(project_id)
     context = decode_signed_context(review_context, project_dir)
@@ -239,7 +229,7 @@ def handle_ingest_deck_review(
     ):
         raise ValueError("Stale review_context: deck changed after prepare")
 
-    output = deps.review_service.ingest_deck(review_json)
+    output = review_service.ingest_deck(review_json)
     slide_count = len(design_spec.slides)
     for issue in output.issues:
         if any(index > slide_count for index in issue.slide_indices):
@@ -275,8 +265,6 @@ def _deck_fingerprint(
     outline_json: str, design_spec: DesignSpec, review_inputs: dict
 ) -> str:
     """슬라이드뿐 아니라 판단 기준 변경 후의 오래된 리뷰도 거부한다."""
-    import hashlib
-
     payload = (
         outline_json
         + "\n"
@@ -285,3 +273,10 @@ def _deck_fingerprint(
         + json.dumps(review_inputs, ensure_ascii=False, sort_keys=True)
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _require_review_service(deps: DesignDeps) -> DesignReviewService:
+    """리뷰 도구가 설정된 리뷰 서비스를 받았는지 확인한다."""
+    if deps.review_service is None:
+        raise ValueError("Review service is not configured.")
+    return deps.review_service
