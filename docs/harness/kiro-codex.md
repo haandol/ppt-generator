@@ -5,20 +5,10 @@
 있는 MCP 클라이언트라면 무엇이든 구동할 수 있으므로, **Kiro** 와 **Codex** 에서도
 동일한 워크플로우를 쓸 수 있다.
 
-차이는 하나뿐이다 — Claude Code 는 `skills/ppt-*/SKILL.md` 를 자동으로 로드하지만,
-Kiro·Codex 는 그렇지 않다. 그래서 두 하니스에서는
-
-1. **MCP 서버를 등록**하고 (서버가 `instructions` 로 핸드셰이크 개요를 이미 노출한다),
-2. 각 하니스가 자동으로 읽는 위치에 **스킬 워크플로우 컨텍스트**를 얹어
-
-Claude Code 의 스킬과 같은 안내를 받게 한다. 프롬프트·출력 스키마·후처리는 전부 서버
-안에 있으므로 **어떤 하니스에서 돌리든 같은 계약과 산출물 포맷을 사용**한다. 생성
-내용은 각 하니스가 사용하는 모델과 실행 문맥에 따라 달라질 수 있다 (설계 배경:
-[offload/0001](../adr/offload/0001-client-llm-offload-plugin.md)).
-
-> 스킬 원문은 `skills/ppt-outline`, `skills/ppt-design`, `skills/ppt-modify`,
-> `skills/ppt-visual-qa` 의 `SKILL.md` 다. 아래 진입점들은 이 파일들을 **참조**만 하고
-> 복제하지 않는다 — 워크플로우의 소스는 언제나 `skills/` 하나다.
+Claude Code 는 `skills/ppt-*/SKILL.md` 를 자동으로 로드하지만 Kiro·Codex 는 그렇지 않으므로,
+MCP 서버를 등록하고 각 하니스가 자동으로 읽는 진입점이 스킬을 가리키게 한다. 진입점은
+스킬을 참조만 하고 절차를 복제하지 않는다. 프롬프트·스키마·후처리는 서버에 있으므로 계약과
+산출물 포맷은 하니스와 무관하게 같다.
 
 ---
 
@@ -56,9 +46,8 @@ uv run --group visual-qa playwright install chromium
 Kiro 는 `.kiro/steering/*.md`(steering)와 `.kiro/settings/mcp.json`(MCP)를 자동으로
 읽는다. 이 리포에는 두 파일이 이미 들어 있다:
 
-- `.kiro/steering/ppt-generator.md` — 핸드셰이크 개요와 "어느 스킬을 언제 열지" 를 담은
-  steering. 단계별 절차는 복제하지 않고 `skills/` 를 가리킨다. Kiro 가 세션마다 자동
-  로드한다 (front-matter `inclusion: always`).
+- `.kiro/steering/ppt-generator.md` — 어느 스킬을 언제 열지 안내하는 steering
+  (`inclusion: always` 로 세션마다 자동 로드).
 - `.kiro/settings/mcp.json.example` — MCP 등록 예시. 실제 등록은 아래처럼 한다.
 
 ### 1. MCP 등록
@@ -84,14 +73,7 @@ Kiro 는 `.kiro/steering/*.md`(steering)와 `.kiro/settings/mcp.json`(MCP)를 �
 고치면 된다. `autoApprove` 에 자주 쓰는 도구(예: `export_html`, `export_pptx`)를 넣으면 매번 승인
 프롬프트가 뜨지 않는다.
 
-### 2. steering 확인
-
-`.kiro/steering/ppt-generator.md` 가 있으면 Kiro 가 자동으로 컨텍스트에 싣는다.
-별도 설정은 필요 없다. steering 이 핸드셰이크 개요·사용자 확인 게이트·병렬 생성 규칙을
-안내하고 세부 절차는 `skills/ppt-*/SKILL.md` 로 넘기므로, Kiro 가 스킬 원문을 읽어
-Claude Code 와 동일하게 움직인다.
-
-### 3. 사용
+### 2. 사용
 
 자연어로 요청하면 된다:
 
@@ -99,8 +81,6 @@ Claude Code 와 동일하게 움직인다.
 context.md 를 읽고 ppt-generator 로 발표자료를 만들어줘.
 ```
 
-Kiro 가 필수 발표 골격의 아웃라인 → DESIGN.md → 디자인 스펙 → 발표 대본 → deck review →
-Visual QA patch → 최종 HTML/PPTX 순으로 핸드셰이크를 구동한다.
 
 ---
 
@@ -128,12 +108,8 @@ codex mcp add ppt-generator -- uv --directory /path/to/ppt-generator run ppt-gen
 
 ### 2. 워크플로우 컨텍스트
 
-`AGENTS.md` 의 **"LLM Offloading — prepare/ingest"** 섹션에 핸드셰이크 규칙이 이미
-정리돼 있어 Codex 가 이 리포에서 작업할 때 자동으로 참고한다. 스킬별 세부 절차가
-필요하면 `skills/ppt-*/SKILL.md` 를 열어 그대로 따르라고 지시하면 된다.
-
-리포 밖(임의 디렉토리)에서 발표자료만 만들 때처럼 `AGENTS.md` 가 로드되지 않는
-상황이라면, 아래 프롬프트를 커스텀 프롬프트(`~/.codex/prompts/ppt.md`)로 저장해두고
+리포 안에서는 `AGENTS.md` 의 prepare/ingest 계약을 자동으로 참고한다. 리포 밖에서
+발표자료만 만들 때는 아래 프롬프트를 커스텀 프롬프트(`~/.codex/prompts/ppt.md`)로 저장해두고
 `/ppt` 로 불러 쓰면 스킬과 같은 안내를 준다:
 
 ```markdown
@@ -171,6 +147,3 @@ context.md 를 읽고 ppt-generator 로 발표자료를 만들어줘.
 | Claude Code   | `skills/` 자동 로드  | 플러그인 매니페스트                 | `.claude-plugin/plugin.json`, `skills/`  |
 | Kiro          | steering 로 안내     | `.kiro/settings/mcp.json`           | `.kiro/steering/ppt-generator.md`, `.kiro/settings/mcp.json.example` |
 | Codex         | `AGENTS.md` 로 안내  | `~/.codex/config.toml`              | `AGENTS.md`, 위 커스텀 프롬프트 템플릿   |
-
-어느 하니스든 워크플로우 계약과 산출물 포맷은 동일하다. 생성 내용은 클라이언트 모델과
-문맥에 따라 달라질 수 있으며 진입점만 하니스별로 다르다.

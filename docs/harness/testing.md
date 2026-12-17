@@ -1,14 +1,8 @@
 # 테스트 가이드
 
-## 필수 규칙
+작성 의무와 완료 기준은 [AGENTS.md](../../AGENTS.md#workflow)를 따른다. 이 문서는 프로젝트 고유 규칙만 담는다.
 
-**기능 추가 또는 수정 시 반드시 테스트 코드를 함께 작성한다.**
-
-- 새 함수/모듈 → 해당 기능을 검증하는 테스트 추가
-- 기존 함수 동작 변경 → 변경된 동작을 검증하는 테스트 추가 또는 기존 테스트 수정
-- 버그 수정 → 해당 버그를 재현하는 테스트를 먼저 작성하고, 수정 후 통과 확인
-
-## pytest 설정
+## 검증 명령
 
 로컬과 CI의 전체 검증은 `python3 scripts/verify.py`를 사용한다. 잠금 파일을 바꾸지
 않고 의존성을 준비한 뒤 포맷·린트·전체 테스트·빌드·실제 wheel 검증을 실행한다.
@@ -18,18 +12,7 @@
 검증 명령은 환경 변수의 `PYTEST_ADDOPTS`나 추가 플러그인이 전체 검사를 부분 실행으로
 바꾸지 않게 한다. 특정 테스트 디버깅에는 아래의 직접 pytest 명령을 사용한다.
 
-`pyproject.toml`에 다음 설정이 적용되어 있다:
-
-```toml
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src", "."]
-addopts = ["--strict-markers", "--strict-config", "-ra"]
-```
-
-- `--strict-markers`: 미등록 마커 사용 시 에러 (오타 방지)
-- `--strict-config`: 설정 파싱 오류를 에러로 처리
-- `-ra`: 실패/스킵 등 비정상 결과 요약 표시
+pytest 설정(`--strict-markers`, `--strict-config`)은 `pyproject.toml`에 있다.
 
 ## 테스트 구조
 
@@ -45,138 +28,17 @@ tests/
 
 ## 작성 패턴
 
-### 기본 구조
-
-```python
-"""<모듈명> 단위 테스트."""
-
-from __future__ import annotations
-
-from ppt_generator.interfaces.schemas import ...  # 필요한 스키마 임포트
-from ppt_generator.tools.<모듈경로> import ...     # 테스트 대상 임포트
-
-
-class Test<기능>:
-    """<기능 설명>."""
-
-    def test_<기본_동작>(self):
-        # given
-        ...
-        # when
-        result = ...
-        # then
-        assert ...
-
-    def test_<경계_조건>(self):
-        ...
-```
-
-### 테스트 범위 기준
-
-하나의 기능 변경에 대해 최소한 다음을 커버한다:
-
-1. **기본 동작 (happy path)**: 정상 입력에 대한 기대 결과
-2. **기본값 / 미지정**: 옵션 필드가 None이거나 기본값일 때의 동작
-3. **경계 조건**: 부분 지정, 빈 값, 극단값 등
-4. **에러 케이스**: 잘못된 입력이 적절한 예외를 발생시키는지 검증
-
 ### HTML/PPTX 렌더 패리티
 
-HTML 미리보기와 PPTX 내보내기는 같은 `DesignSpec`의 두 출력이다. 렌더 스키마,
-HTML/PPTX 렌더러 또는 공용 텍스트·레이아웃 계산을 변경할 때 다음을 모두 지킨다.
-
-1. 영향 받는 필드를 `shared`, `html_only`, `pptx_only`, `metadata` 중 하나로 렌더
-   패리티 분류표에 등록한다. 새 필드가 미분류이면 테스트가 실패해야 한다.
-2. `shared` 동작은 하나의 `DesignSpec`을 HTML과 PPTX로 각각 변환해 두 결과를 함께
-   검증하는 교차 렌더 테스트를 추가하거나 갱신한다.
-3. 출력 전용 필드는 브라우저 보안, 파일 패키징 등 구체적인 사유를 분류표에 기록하고
-   해당 출력 테스트를 둔다.
-4. 좌표·크기·줄바꿈·autofit·행간·문단 간격·불렛·선·화살표·효과 변경은 구조 테스트와
-   별도로 실제 HTML/PPTX 렌더를 비교한다.
-
-개별 렌더러 테스트만 수정하고 다른 출력의 영향 검토를 생략하면 완료로 간주하지 않는다.
-
-### parametrize로 반복 줄이기
-
-동일한 로직을 다른 입력값으로 테스트할 때 `@pytest.mark.parametrize`를 사용한다:
-
-```python
-import pytest
-
-@pytest.mark.parametrize("alignment, expected_anchor", [
-    ("top", "t"),
-    ("middle", "ctr"),
-    ("bottom", "b"),
-])
-def test_vertical_alignment(alignment, expected_anchor):
-    ...
-```
-
-개별 메서드로 작성해도 되지만, 입력값만 다른 반복 테스트에는 parametrize가 간결하다.
-
-### 예외 테스트
-
-잘못된 입력에 대한 에러 발생을 검증할 때 `pytest.raises`를 사용한다:
-
-```python
-import pytest
-
-def test_invalid_input_raises_error():
-    with pytest.raises(ValueError, match="invalid color"):
-        parse_color("not-a-color")
-```
+렌더러·렌더 스키마·공용 텍스트/레이아웃 계산 변경은 [AGENTS.md](../../AGENTS.md#htmlpptx-render-parity)의
+규칙을 따른다. 새 필드가 패리티 분류표에 없으면 테스트가 실패해야 하고, `shared` 동작은
+하나의 `DesignSpec`을 두 출력으로 변환하는 교차 렌더 테스트로 검증한다.
 
 ### 외부 의존성 처리
 
-- **LLM API 호출**: 이 서버는 LLM 을 직접 호출하지 않는다(생성은 MCP 클라이언트 담당). 혹시 남는 외부 API 호출이 있다면 반드시 mock 처리
-- **파일시스템**: `tmp_path` fixture 사용
-- **python-pptx 객체**: `Presentation()`으로 실제 객체 생성하여 테스트 (mock 불필요)
-
-```python
-from pptx import Presentation
-
-def _make_slide():
-    prs = Presentation()
-    return prs.slides.add_slide(prs.slide_layouts[6])  # blank layout
-```
-
-### conftest.py 활용
-
-여러 테스트 파일에서 반복되는 fixture/헬퍼는 `tests/conftest.py`에 정의한다. conftest.py의 fixture는 import 없이 자동 주입된다.
-
-```python
-# tests/conftest.py
-import pytest
-from pptx import Presentation
-
-@pytest.fixture
-def blank_slide():
-    prs = Presentation()
-    return prs.slides.add_slide(prs.slide_layouts[6])
-```
-
-```python
-# tests/test_shape_builders.py
-def test_something(blank_slide):   # conftest의 fixture가 자동 주입
-    ...
-```
-
-### fixture scope
-
-fixture는 기본적으로 `function` scope (테스트마다 새로 생성)를 사용한다. 비용이 큰 자원만 scope를 넓힌다:
-
-- `function` (기본): 대부분의 경우. 테스트 간 격리 보장
-- `module` / `session`: DB 연결, 무거운 초기화 등 생성 비용이 큰 자원에만 사용
-
-```python
-@pytest.fixture(scope="session")
-def expensive_resource():
-    resource = create_expensive_thing()
-    yield resource
-    resource.cleanup()
-```
-
-## 실행
+- 서버는 모델을 호출하지 않는다. 클라이언트 생성은 서비스의 `ingest_*` 경계에서 고정 JSON으로 대신한다.
+- 파일시스템은 `tmp_path`, python-pptx 객체는 mock 대신 `Presentation()`으로 실제 생성한다.
+  공통 fixture는 `tests/conftest.py`에 둔다.
 
 ### 디자인 의도와 AI Slop 회귀
 
@@ -197,19 +59,10 @@ def expensive_resource():
 중간 준비·수신 응답, 수정 전후 화면과 최종 HTML/PPTX는 생성 산출물로 보관하고,
 작동 조건은 코드·테스트·이 문서에 남긴다.
 
+## 실행
+
 ```bash
 uv run pytest                                    # 전체 테스트
 uv run pytest tests/test_xxx.py -v               # 특정 파일
-uv run pytest tests/test_xxx.py::TestClass -v    # 특정 클래스
 uv run pytest tests/test_xxx.py::test_func -v    # 특정 함수
-uv run pytest --durations=10                     # 느린 테스트 Top 10 확인
 ```
-
-## 체크리스트
-
-- [ ] 변경한 기능에 대응하는 테스트가 존재하는가?
-- [ ] `uv run pytest` 전체 통과하는가?
-- [ ] 외부 API 호출을 mock 처리했는가?
-- [ ] 테스트가 독립적으로 실행 가능한가? (다른 테스트 순서에 의존하지 않는가)
-- [ ] HTML/PPTX 공유 렌더 변경을 같은 `DesignSpec`으로 양쪽에서 검증했는가?
-- [ ] 고위험 시각 변경이면 실제 HTML/PPTX 렌더를 비교했는가?

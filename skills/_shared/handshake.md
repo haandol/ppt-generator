@@ -5,9 +5,8 @@ The client owns generation, interpretation and orchestration. Use the returned
 system_prompt, user_prompt and response_schema together; do not reproduce a schema
 or a second prompt specification inside a skill.
 
-- Generate the requested artifact, with room to choose a useful approach within the
-  schema, explicit user constraints and the task's scope. A suggested layout, example,
-  thinking budget or concurrency pattern does not constrain private reasoning.
+- Generate the requested artifact within the schema, explicit user constraints and the
+  task's scope. Suggested layouts, examples and thinking budgets are guidance.
 - Echo each opaque context token from its matching prepare call unchanged. Keep its
   project, slide, action and iteration together. Do not invent or edit token contents.
 - A schema error needs a corrected response. A stale context needs a fresh prepare

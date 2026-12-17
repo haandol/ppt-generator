@@ -1,8 +1,7 @@
 # Read-aloud script writing guide
 
-Adapted from SPEAKER-SCRIPT-GUIDE.md. The original working profile is a non-native
-English presenter reading during a small online technical introduction. The rules
-below separate that profile from guidance that applies to other presentations.
+The source profile is a non-native English presenter reading during a small online
+technical introduction. The rules below separate that profile from general guidance.
 
 ## 1. Brief, grounding, and scope
 

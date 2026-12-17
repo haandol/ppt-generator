@@ -12,8 +12,7 @@ schema into this skill or regenerate slide designs to change notes.
 
 Read [the shared handshake](../_shared/handshake.md) for the server protocol.
 For a new script or substantial revision, read [the writing guide](references/speaker-script-guide.md).
-For a narrow edit, consult its relevant sections and preserve unaffected notes. It adapts the supplied SPEAKER-SCRIPT-GUIDE.md into reusable instructions
-without customer names, adoption claims, or dependence on a local source file.
+For a narrow edit, consult its relevant sections and preserve unaffected notes.
 
 ## Establish the delivery brief
 
@@ -53,9 +52,8 @@ slides but copy unaffected notes verbatim. A silent slide may keep empty notes.
    before saving. Preserve greetings, question openings, closing signals, and
    host handoffs when they serve the actual conversation.
 5. Call `mcp__ppt-generator__ingest_speaker_script(project_id, script_json, script_context)`.
-   Echo the prepared `script_context` unchanged. A schema error requires correction;
-   a stale context requires a new prepare and a review against the current deck.
-   Never reuse a result after slide content, order, evidence, or briefing changed.
+   Echo the prepared `script_context` unchanged; after slide content, order, evidence
+   or briefing changes, prepare again instead of reusing the result.
 
 The server saves only notes, synchronizes outline notes when an outline exists,
 and creates `speaker-script.md` from those same saved notes. Imported decks do not
@@ -91,5 +89,4 @@ needed; do not silently lengthen the session or remove required content.
   its neighboring transitions. Re-export Markdown at the stable checkpoint even
   if no wording changed, so titles and order match the current deck.
 - Deliver the Markdown and deck paths, language/profile used, and any unresolved
-  timing or evidence limitation. Do not claim a spoken rehearsal or model-quality
-  improvement from schema tests or calculated timing alone.
+  timing or evidence limitation.

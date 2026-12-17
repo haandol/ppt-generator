@@ -5,11 +5,11 @@
 - Python 3.13+
 - [uv](https://docs.astral.sh/uv/) 패키지 매니저
 
-**모델 자격 증명이 필요 없습니다.** 이 서버는 LLM 을 직접 호출하지 않고, 토큰 생성은 MCP 클라이언트(Claude Code 등)가 이미 가진 모델로 수행합니다. 서버는 프롬프트·출력 스키마·결정론적 후처리(검증, lint, HTML/PPTX 렌더)만 담당하므로 AWS Bedrock 접근권이나 Anthropic API 키를 요구하지 않습니다. (설계 배경: [offload/0001](../adr/offload/0001-client-llm-offload-plugin.md))
+모델 자격 증명은 필요 없습니다. 생성은 MCP 클라이언트의 모델이 수행합니다 ([offload/0001](../adr/offload/0001-client-llm-offload-plugin.md)).
 
 ## 환경변수
 
-서버가 인식하는 환경변수는 모두 결정론적 동작(스크린샷 캡처, Visual QA 루프 상한, 로깅)에 대한 것입니다. 아래는 `interfaces/constants.py` / `server.py` 에 실제로 정의된 변수입니다.
+`interfaces/constants.py` / `server.py` 가 읽는 변수입니다.
 
 | 환경변수                   | 값                    | 설명                                                                                                     |
 | -------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -56,20 +56,10 @@
 }
 ```
 
-플러그인은 `skills/` 아래에 워크플로우별 스킬을 포함합니다:
-
-- `skills/ppt-outline/` — 아웃라인 (prepare_outline → 생성 → ingest_outline)
-- `skills/ppt-design/` — DESIGN.md 초안 + 슬라이드별 디자인 스펙 생성 (병렬)
-- `skills/ppt-modify/` — 슬라이드 add/update/move/delete + 단일 컴포넌트 수정
-- `skills/ppt-visual-qa/` — 캡처 → 분석 → 수정 iteration 루프
-
-각 스킬은 클라이언트가 prepare → 생성 → ingest 순서와 병렬화·확인 규칙을 따르도록 안내합니다.
+플러그인은 `skills/` 의 워크플로우 스킬을 함께 배포합니다.
 
 ## Kiro / Codex
 
-Claude Code 외의 하니스에서도 동일한 워크플로우를 스킬처럼 쓸 수 있습니다. Kiro 는
-`.kiro/steering/ppt-generator.md` steering 과 `.kiro/settings/mcp.json` 을, Codex 는
-`AGENTS.md` 와 `~/.codex/config.toml` 의 `[mcp_servers]` 를 씁니다. 설정 방법은
 [kiro-codex.md](kiro-codex.md) 를 참조하세요.
 
 ## Visual QA 브라우저 캡처
