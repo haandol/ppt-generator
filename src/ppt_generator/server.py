@@ -1,4 +1,6 @@
 import logging
+import os
+from logging.handlers import RotatingFileHandler
 
 from mcp.server.fastmcp import FastMCP
 
@@ -13,6 +15,10 @@ from ppt_generator.tools.slides.controller import register_slides_tools
 from ppt_generator.tools.visual_qa.controller import register_visual_qa_tools
 
 logger = logging.getLogger(__name__)
+
+_LOG_FORMAT = "%(asctime)s %(name)s %(levelname)s %(message)s"
+_LOG_MAX_BYTES = 10 * 1024 * 1024
+_LOG_BACKUP_COUNT = 2
 
 
 def create_server() -> FastMCP:
@@ -91,16 +97,25 @@ def create_server() -> FastMCP:
     return mcp
 
 
+def _debug_file_handler(path: str) -> RotatingFileHandler:
+    """디버그 레벨 회전 파일 핸들러를 만든다."""
+    handler = RotatingFileHandler(
+        path,
+        maxBytes=_LOG_MAX_BYTES,
+        backupCount=_LOG_BACKUP_COUNT,
+        encoding="utf-8",
+    )
+    handler.setLevel(logging.DEBUG)
+    handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+    return handler
+
+
 def main() -> None:
-    fmt = "%(asctime)s %(name)s %(levelname)s %(message)s"
-    logging.basicConfig(level=logging.INFO, format=fmt)
+    logging.basicConfig(level=logging.INFO, format=_LOG_FORMAT)
 
     # File logging (for debugging)
     # PPT_LOG_DIR: directory for per-project log files (e.g. /tmp/ppt-generator/)
     # PPT_LOG_FILE: single log file path (legacy, e.g. /tmp/ppt-generator.log)
-    import os
-    from logging.handlers import RotatingFileHandler
-
     log_dir = os.environ.get("PPT_LOG_DIR")
     log_file = os.environ.get("PPT_LOG_FILE")
 
@@ -109,19 +124,12 @@ def main() -> None:
         import ppt_generator.tools.project.service as ps
 
         ps._log_dir = log_dir
-        ps._log_fmt = fmt
+        ps._log_fmt = _LOG_FORMAT
 
         # 서버 전역 로그 (MCP stdio 통신 에러 등 진단용)
         server_log = os.path.join(log_dir, "_server.log")
         os.makedirs(log_dir, exist_ok=True)
-        sfh = RotatingFileHandler(
-            server_log,
-            maxBytes=10 * 1024 * 1024,
-            backupCount=2,
-            encoding="utf-8",
-        )
-        sfh.setLevel(logging.DEBUG)
-        sfh.setFormatter(logging.Formatter(fmt))
+        sfh = _debug_file_handler(server_log)
         logging.getLogger().addHandler(sfh)
         # MCP/FastMCP 라이브러리 내부 로그도 캡처
         for lib_logger_name in ("mcp", "fastmcp"):
@@ -129,15 +137,7 @@ def main() -> None:
             lib_logger.setLevel(logging.DEBUG)
             lib_logger.addHandler(sfh)
     elif log_file:
-        fh = RotatingFileHandler(
-            log_file,
-            maxBytes=10 * 1024 * 1024,
-            backupCount=2,
-            encoding="utf-8",
-        )
-        fh.setLevel(logging.DEBUG)
-        fh.setFormatter(logging.Formatter(fmt))
-        logging.getLogger().addHandler(fh)
+        logging.getLogger().addHandler(_debug_file_handler(log_file))
 
     try:
         mcp = create_server()

@@ -70,10 +70,9 @@ Controller-Service 패턴 + 의존성 주입(DI)을 사용합니다:
 | `interfaces/output_models/` | 아웃라인·대본·디자인·편집·리뷰·시각 QA별 Pydantic 모델과 공통 요소·그리드 변환 |
 | `interfaces/llm_output_models.py` | 기존 모델 import 경로를 유지하는 재노출 모듈 |
 | `interfaces/handoff.py` | prepare 응답 조립과 문자열·객체 응답의 공통 Pydantic 검증 |
-| `interfaces/constants.py` | 수치 상수, 프롬프트·JSON 스키마 re-export (모델 자격 증명 없음) |
+| `interfaces/constants.py` | 수치 상수와 프롬프트 re-export (모델 자격 증명 없음) |
 | `interfaces/prompts/*.prompt.md` | 프롬프트 템플릿 (`.prompt.md` 파일 → `__init__.py`에서 로딩) — `prepare_*` 가 반환하는 소스 |
 | `interfaces/spec_utils/` | PptxSlideSpec 파싱/검증/직렬화 공유 유틸리티 (패키지: parser, serializer, validator) |
-| `interfaces/json_schemas.py` | `prepare_*` 가 반환하는 출력 JSON 스키마 정의 |
 | `interfaces/text_measurement.py` | 폰트 메트릭 기반 텍스트 크기 추정 (오버플로우 방지) |
 | `templates/layout_mapping.py` | layout_index → 슬라이드 레이아웃 매핑 (96종). 현재 생성·렌더 경로에서 호출하지 않으며, 사용자 템플릿 분석이 도입될 때 비표준 레이아웃의 폴백 표로 쓰기 위해 유지한다 |
 | `tools/design/service.py` | 디자인 스펙 prepare/ingest — 프롬프트 조립 + 출력 검증·정합화 |
@@ -201,6 +200,6 @@ PPTX에는 네이티브 타이밍·전환으로 기록한다. `slides.html`은 �
 1. `tools/` 하위에 새 디렉토리 생성 (`__init__.py`, `controller.py`, `service.py`)
 2. `service.py`: 프롬프트 조립(`prepare`) + 출력 검증·후처리(`ingest`) 메서드를 갖는 클래스 작성. LLM 을 부르지 않음
 3. `controller.py`: `register_*_tools(mcp: FastMCP, service: XxxService, project_service: ProjectService)` 함수 작성. 생성이 필요하면 `prepare_*`/`ingest_*` 두 개의 `@mcp.tool()` 함수를, 필요 없으면 단일 도구를 정의
-4. `schemas.py`에 Request/Response 데이터클래스 추가, 필요 시 `interfaces/json_schemas.py` 에 출력 스키마 추가
+4. `schemas.py`에 Request/Response 데이터클래스 추가, 생성 단계면 `interfaces/output_models/` 에 출력 모델 추가 (`response_schema` 의 소스)
 5. `di/container.py`에 Service 생성 프로퍼티 추가 (지연 초기화)
 6. `server.py`의 `create_server()`에서 `register_*_tools()` 호출 및 instructions 블록에 워크플로우 순서 추가

@@ -12,36 +12,9 @@ from dataclasses import asdict
 from ppt_generator.interfaces.schemas import DesignSpec, PptxSlideSpec
 
 
-def _strip_none_z_index(data: dict) -> None:
-    """z_index=None인 항목을 제거하여 JSON 크기를 줄인다."""
-    for key in ("textboxes", "shapes", "images"):
-        for item in data.get(key, []):
-            if item.get("z_index") is None:
-                item.pop("z_index", None)
-
-
-def _strip_none_grid_cell(data: dict) -> None:
-    """grid_cell=None인 element 키를 제거하여 JSON을 깔끔하게 유지한다."""
-    for key in ("textboxes", "shapes", "images"):
-        for item in data.get(key, []):
-            if item.get("grid_cell") is None:
-                item.pop("grid_cell", None)
-
-
-def _strip_none_animation(data: dict) -> None:
-    """애니메이션·전환이 없으면 키를 제거해 기존 스펙 JSON 을 그대로 유지한다."""
-    for key in ("textboxes", "shapes", "images"):
-        for item in data.get(key, []):
-            if item.get("animation") is None:
-                item.pop("animation", None)
-    if data.get("transition") is None:
-        data.pop("transition", None)
-
-
-def _strip_empty_grid_plan(data: dict) -> None:
-    """grid_plan이 None이면 키 자체를 제거한다."""
-    if data.get("grid_plan") is None:
-        data.pop("grid_plan", None)
+# 값이 None 이면 키를 제거하는 요소 필드. 기존 스펙 JSON 모양을 그대로 유지한다.
+_ELEMENT_KEYS = ("textboxes", "shapes", "images")
+_OPTIONAL_ELEMENT_FIELDS = ("z_index", "grid_cell", "animation")
 
 
 def _strip_image_internals(data: dict) -> None:
@@ -54,22 +27,26 @@ def _strip_image_internals(data: dict) -> None:
             img.pop("corner_radius_px", None)
 
 
-def _strip_slide_internals(data: dict) -> None:
-    """슬라이드 레벨 내부 전용 필드를 제거한다."""
+def _strip_slide_dict(data: dict) -> None:
+    """asdict 결과에서 내부 전용 필드와 비어 있는 선택 필드를 제거한다."""
+    _strip_image_internals(data)
     data.pop("background_image_bytes", None)
     if not data.get("background_image_src"):
         data.pop("background_image_src", None)
+    for key in _ELEMENT_KEYS:
+        for item in data.get(key, []):
+            for field_name in _OPTIONAL_ELEMENT_FIELDS:
+                if item.get(field_name) is None:
+                    item.pop(field_name, None)
+    for field_name in ("transition", "grid_plan"):
+        if data.get(field_name) is None:
+            data.pop(field_name, None)
 
 
 def slide_spec_to_json(slide_spec: PptxSlideSpec) -> str:
     """단일 PptxSlideSpec을 JSON 문자열로 직렬화."""
     data = asdict(slide_spec)
-    _strip_image_internals(data)
-    _strip_slide_internals(data)
-    _strip_none_z_index(data)
-    _strip_none_grid_cell(data)
-    _strip_none_animation(data)
-    _strip_empty_grid_plan(data)
+    _strip_slide_dict(data)
     return json.dumps(data, ensure_ascii=False, indent=2)
 
 
@@ -82,10 +59,5 @@ def design_spec_to_json(design_spec: DesignSpec) -> str:
     """DesignSpec을 JSON 문자열로 직렬화."""
     data = asdict(design_spec)
     for slide in data.get("slides", []):
-        _strip_image_internals(slide)
-        _strip_slide_internals(slide)
-        _strip_none_z_index(slide)
-        _strip_none_grid_cell(slide)
-        _strip_none_animation(slide)
-        _strip_empty_grid_plan(slide)
+        _strip_slide_dict(slide)
     return json.dumps(data, ensure_ascii=False, indent=2)

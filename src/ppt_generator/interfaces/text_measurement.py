@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import math
 import unicodedata
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ppt_generator.interfaces.schemas import PptxParagraph
+    from ppt_generator.interfaces.schemas import PptxParagraph, PptxTextRun
 
 from ppt_generator.interfaces.constants import (
     HTML_TABBED_DEFAULT_LINE_SPACING_FACTOR,
@@ -89,6 +90,13 @@ def estimate_text_width_px(
     return total
 
 
+def _run_width_px(run: "PptxTextRun") -> float:
+    """run 하나의 추정 폭. 폰트 크기가 없으면 16pt 로 본다."""
+    return estimate_text_width_px(
+        run.text, run.font_size_pt or 16, run.font_family == "monospace"
+    )
+
+
 def estimate_paragraph_wrapped_lines(
     paragraph: "PptxParagraph",
     available_width_px: float,
@@ -107,9 +115,7 @@ def estimate_paragraph_wrapped_lines(
         if not run.text:
             continue
         has_text = True
-        font_pt = run.font_size_pt or 16
-        is_mono = run.font_family == "monospace"
-        total_width += estimate_text_width_px(run.text, font_pt, is_mono)
+        total_width += _run_width_px(run)
 
     if not has_text:
         return 1
@@ -271,9 +277,7 @@ def should_apply_nowrap_to_paragraph(
         if "\n" in run.text:
             return False
         has_text = True
-        font_pt = run.font_size_pt or 16
-        is_mono = run.font_family == "monospace"
-        total_width += estimate_text_width_px(run.text, font_pt, is_mono)
+        total_width += _run_width_px(run)
 
     if not has_text:
         return False
@@ -452,8 +456,6 @@ def _scale_paragraph_fonts(
     """
     if not (0 < font_scale < 1.0):
         return paragraphs
-
-    from dataclasses import replace
 
     scaled: list["PptxParagraph"] = []
     for para in paragraphs:

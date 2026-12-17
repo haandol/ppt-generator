@@ -34,18 +34,8 @@ class OutlineResponse:
 
 
 @dataclass(frozen=True)
-class ExportPptxRequest:
-    session_id: str
-
-
-@dataclass(frozen=True)
 class ExportPptxResponse:
     pptx_path: str
-
-
-@dataclass(frozen=True)
-class SlidesRequest:
-    slides: list[SlideOutline]
 
 
 @dataclass(frozen=True)

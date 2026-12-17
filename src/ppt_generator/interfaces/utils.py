@@ -9,13 +9,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import TYPE_CHECKING
-
 from ppt_generator.interfaces.constants import COMPONENT_HINT_COMPLEXITY
 from ppt_generator.interfaces.schemas import OutlineResponse, SlideOutline
-
-if TYPE_CHECKING:
-    from ppt_generator.interfaces.schemas import PptxSlideSpec
 
 logger = logging.getLogger(__name__)
 
@@ -78,17 +73,12 @@ def estimate_slide_complexity(slide: SlideOutline) -> int:
 
 def _layout_plan_has_many_elements(layout_plan: str) -> bool:
     """layout_plan 텍스트에서 요소 수가 6개 이상인지 휴리스틱으로 판단."""
-    import re
-
     numbers = re.findall(
         r"(\d+)\s*(?:nodes?|cards?|items?|elements?|blocks?|columns?)",
         layout_plan,
         re.IGNORECASE,
     )
-    for n in numbers:
-        if int(n) >= 6:
-            return True
-    return False
+    return any(int(n) >= 6 for n in numbers)
 
 
 def complexity_to_budget_tokens(complexity: int) -> int:
@@ -103,22 +93,3 @@ def complexity_to_budget_tokens(complexity: int) -> int:
     if complexity <= 4:
         return 8192
     return 12288
-
-
-def estimate_spec_complexity(spec: "PptxSlideSpec") -> int:
-    """PptxSlideSpec의 요소 수로 complexity를 추정한다 (1-5 scale).
-
-    Visual QA fix 단계에서 outline 없이 complexity를 판단할 때 사용.
-    """
-    if spec.slide_type in ("title", "closing"):
-        return 1
-    total = len(spec.textboxes) + len(spec.shapes) + len(spec.images)
-    if total >= 15:
-        return 5
-    if total >= 10:
-        return 4
-    if total >= 6:
-        return 3
-    if total >= 3:
-        return 2
-    return 1

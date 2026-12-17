@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 
 from pydantic import BaseModel, Field, model_validator
 
+from ppt_generator.interfaces.constants import SLIDES_HEIGHT_PX, SLIDES_WIDTH_PX
 from ppt_generator.interfaces.layout_derivation import derive_layout_bboxes
 from ppt_generator.interfaces.line_geometry import (
     ARROW_ENDPOINT_BOUNDARY_TOLERANCE_PX,
     line_endpoints,
 )
 from ppt_generator.interfaces.schemas import DesignDoc, PptxSlideSpec
+from ppt_generator.interfaces.spec_utils.lint import lint_slide_spec
 
 from .elements import (
     ShapeOutput,
@@ -153,14 +156,16 @@ def _shape_output_has_text(shape: ShapeOutput) -> bool:
     return any(run.text.strip() for para in shape.paragraphs for run in para.runs)
 
 
+def _is_thin_untexted_shape(shape: ShapeOutput, *, has_text: bool) -> bool:
+    """텍스트 없는 10px 이하 띠·점은 장식으로 보고 구조 계약에서 제외한다."""
+    return not has_text and min(abs(shape.width_px), abs(shape.height_px)) <= 10
+
+
 def _is_arrow_attachable_output_box(shape: ShapeOutput) -> bool:
     if shape.shape_type == "line":
         return False
     has_text = _shape_output_has_text(shape)
-    is_decorative = (
-        not has_text and min(abs(shape.width_px), abs(shape.height_px)) <= 10
-    )
-    if is_decorative:
+    if _is_thin_untexted_shape(shape, has_text=has_text):
         return False
     return has_text or shape.fill_color is not None
 
@@ -192,10 +197,6 @@ class ContentSlideSpecOutput(_BaseSlideSpecOutput):
     @model_validator(mode="after")
     def reject_structural_contract_errors(self) -> "ContentSlideSpecOutput":
         """구조 계약의 error lint를 저장 전 검증 오류로 승격한다."""
-        from dataclasses import replace
-
-        from ppt_generator.interfaces.spec_utils import lint_slide_spec
-
         declared_cells = {cell.id for cell in self.cell_assignment.cells}
         leaf_ids = {
             node.id for node in self.design_doc.layout if node.kind == "component"
@@ -211,10 +212,7 @@ class ContentSlideSpecOutput(_BaseSlideSpecOutput):
             has_text = _shape_output_has_text(shape)
             if (
                 shape.shape_type == "line"
-                or (
-                    not has_text
-                    and min(abs(shape.width_px), abs(shape.height_px)) <= 10
-                )
+                or _is_thin_untexted_shape(shape, has_text=has_text)
                 or (not has_text and not shape.component_id and not shape.grid_cell)
             ):
                 continue
@@ -308,8 +306,30 @@ def _validate_simple_canvas(
             right = max(element.left_px, element.left_px + element.width_px)
             top = min(element.top_px, element.top_px + element.height_px)
             bottom = max(element.top_px, element.top_px + element.height_px)
-            if left < 0 or top < 0 or right > 1280 or bottom > 720:
+            if (
+                left < 0
+                or top < 0
+                or right > SLIDES_WIDTH_PX
+                or bottom > SLIDES_HEIGHT_PX
+            ):
                 raise ValueError(f"{label}[{index}] must stay inside the canvas")
+
+
+def _validate_role_layout(
+    spec: SimpleSlideSpecOutput,
+    *,
+    required_role: str,
+    optional_roles: tuple[str, ...],
+) -> None:
+    """특수 슬라이드의 역할 textbox 와 캔버스 범위를 검증한다."""
+    required = _textbox_for_role(spec.textboxes, required_role, required=True)
+    assert required is not None
+    _require_non_empty_text(required, label=required_role)
+    for role in optional_roles:
+        textbox = _textbox_for_role(spec.textboxes, role, required=False)
+        if textbox is not None:
+            _require_non_empty_text(textbox, label=role)
+    _validate_simple_canvas(spec.textboxes, spec.shapes)
 
 
 class TitleSlideSpecOutput(SimpleSlideSpecOutput):
@@ -317,14 +337,11 @@ class TitleSlideSpecOutput(SimpleSlideSpecOutput):
 
     @model_validator(mode="after")
     def validate_title_layout(self) -> "TitleSlideSpecOutput":
-        main_title = _textbox_for_role(self.textboxes, "title.main", required=True)
-        assert main_title is not None
-        _require_non_empty_text(main_title, label="title.main")
-        for role in ("title.subtitle", "title.presenter"):
-            textbox = _textbox_for_role(self.textboxes, role, required=False)
-            if textbox is not None:
-                _require_non_empty_text(textbox, label=role)
-        _validate_simple_canvas(self.textboxes, self.shapes)
+        _validate_role_layout(
+            self,
+            required_role="title.main",
+            optional_roles=("title.subtitle", "title.presenter"),
+        )
         return self
 
 
@@ -333,14 +350,11 @@ class ClosingSlideSpecOutput(SimpleSlideSpecOutput):
 
     @model_validator(mode="after")
     def validate_closing_layout(self) -> "ClosingSlideSpecOutput":
-        message = _textbox_for_role(self.textboxes, "closing.message", required=True)
-        assert message is not None
-        _require_non_empty_text(message, label="closing.message")
-        for role in ("closing.action", "closing.contact"):
-            textbox = _textbox_for_role(self.textboxes, role, required=False)
-            if textbox is not None:
-                _require_non_empty_text(textbox, label=role)
-        _validate_simple_canvas(self.textboxes, self.shapes)
+        _validate_role_layout(
+            self,
+            required_role="closing.message",
+            optional_roles=("closing.action", "closing.contact"),
+        )
         return self
 
 

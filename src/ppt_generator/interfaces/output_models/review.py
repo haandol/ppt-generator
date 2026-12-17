@@ -7,6 +7,20 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 
+# rule_id 별 허용 severity. 규칙이 정한 심각도와 다른 issue 는 거부한다.
+_DESIGN_REVIEW_RULE_SEVERITIES: dict[str, frozenset[str]] = {
+    "font_size_floor": frozenset({"high"}),
+    "lr_font_consistency": frozenset({"high", "medium"}),
+    "vstack_overlap": frozenset({"high"}),
+    "vstack_height_uniformity": frozenset({"medium"}),
+    "vstack_gap_uniformity": frozenset({"medium"}),
+    "lr_bottom_alignment": frozenset({"medium"}),
+    "same_level_overlap": frozenset({"high"}),
+    "peer_font_consistency": frozenset({"high", "medium"}),
+    "peer_padding_consistency": frozenset({"medium"}),
+}
+
+
 class DesignReviewIssue(BaseModel):
     """Design review에서 발견된 개별 이슈."""
 
@@ -26,18 +40,7 @@ class DesignReviewIssue(BaseModel):
 
     @model_validator(mode="after")
     def validate_rule_severity(self) -> "DesignReviewIssue":
-        allowed: dict[str, set[str]] = {
-            "font_size_floor": {"high"},
-            "lr_font_consistency": {"high", "medium"},
-            "vstack_overlap": {"high"},
-            "vstack_height_uniformity": {"medium"},
-            "vstack_gap_uniformity": {"medium"},
-            "lr_bottom_alignment": {"medium"},
-            "same_level_overlap": {"high"},
-            "peer_font_consistency": {"high", "medium"},
-            "peer_padding_consistency": {"medium"},
-        }
-        if self.severity not in allowed[self.rule_id]:
+        if self.severity not in _DESIGN_REVIEW_RULE_SEVERITIES[self.rule_id]:
             raise ValueError(f"{self.rule_id} does not allow severity {self.severity}")
         return self
 

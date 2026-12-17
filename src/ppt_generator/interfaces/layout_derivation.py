@@ -22,11 +22,12 @@ def _element_bbox(
     return left, top, right, bottom
 
 
-def _derive_nodes(
+def derive_layout_bboxes(
     roots: list[LayoutNode],
     textboxes: list[PptxTextBox],
     shapes: list[PptxShape],
 ) -> list[LayoutNode]:
+    """LLM이 만든 의미 트리에 Content 좌표 기반 bbox를 채운다."""
     elements: dict[str, PptxTextBox | PptxShape] = {}
     for element in [*textboxes, *shapes]:
         if element.component_id:
@@ -78,22 +79,13 @@ def _derive_nodes(
     return [derive(root) for root in roots]
 
 
-def derive_layout_bboxes(
-    roots: list[LayoutNode],
-    textboxes: list[PptxTextBox],
-    shapes: list[PptxShape],
-) -> list[LayoutNode]:
-    """LLM이 만든 의미 트리에 Content 좌표 기반 bbox를 채운다."""
-    return _derive_nodes(roots, textboxes, shapes)
-
-
 def derive_spec_layout_bboxes(spec: PptxSlideSpec) -> PptxSlideSpec:
     """부분 수정 뒤에도 Section bbox가 실제 렌더 요소를 가리키게 재구성한다."""
     if spec.design_doc is None:
         return spec
     design_doc = replace(
         spec.design_doc,
-        layout=_derive_nodes(
+        layout=derive_layout_bboxes(
             spec.design_doc.layout,
             spec.textboxes,
             spec.shapes,

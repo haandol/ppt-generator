@@ -10,7 +10,10 @@ from typing import Any
 
 from ppt_generator.interfaces.schemas import (
     PptxAnimation,
+    PptxImage,
+    PptxShape,
     PptxSlideSpec,
+    PptxTextBox,
     PptxTransition,
 )
 
@@ -166,7 +169,9 @@ def parse_transition(data: Any) -> PptxTransition | None:
         return None
 
 
-def _elements(spec: PptxSlideSpec) -> Iterable[Any]:
+def _elements(
+    spec: PptxSlideSpec,
+) -> Iterable[PptxTextBox | PptxShape | PptxImage]:
     yield from spec.textboxes
     yield from spec.shapes
     yield from spec.images
@@ -177,6 +182,6 @@ def animation_steps(spec: PptxSlideSpec) -> list[int]:
     steps = {
         animation.step
         for element in _elements(spec)
-        if (animation := safe_animation(getattr(element, "animation", None)))
+        if (animation := safe_animation(element.animation))
     }
     return sorted(steps)

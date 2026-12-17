@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -159,77 +160,37 @@ def grid_plan_from_output(
 def _convert_flat_layout(flat_nodes: list["LayoutNodeOutput"]) -> list[LayoutNode]:
     """Flat 노드 리스트(parent_id 참조) 를 트리 구조 LayoutNode 리스트로 재구성한다.
 
-    - parent_id 가 빈 문자열이거나 노드 dict 에 없는 id 면 root 노드.
+    - parent_id 가 빈 문자열이거나 노드 리스트에 없는 id 면 root 노드.
     - 같은 parent_id 를 공유하는 노드는 입력 순서대로 children 에 추가.
+    - 중복 id 는 첫 노드만 쓰고, root 에 닿지 않는 순환 노드는 버린다.
     """
     by_id: dict[str, LayoutNode] = {}
-    children_map: dict[str, list[str]] = {}
-    order: list[str] = []
     parent_lookup: dict[str, str] = {}
     for n in flat_nodes:
-        node = LayoutNode(
+        if n.id in by_id:
+            # 중복 id 는 무시 (LLM 출력 결함)
+            continue
+        by_id[n.id] = LayoutNode(
             id=n.id,
             kind=n.kind,
             role=n.role or "",
             description=n.description or "",
             cell_id=n.cell_id or "",
-            children=[],
         )
-        if n.id in by_id:
-            # 중복 id 는 무시 (LLM 출력 결함)
-            continue
-        by_id[n.id] = node
-        order.append(n.id)
         parent_lookup[n.id] = n.parent_id or ""
 
-    # 자식 수집 (입력 순서 유지)
-    for child_id in order:
-        pid = parent_lookup[child_id]
-        if pid and pid in by_id:
-            children_map.setdefault(pid, []).append(child_id)
+    children_map: dict[str, list[str]] = {}
+    root_ids: list[str] = []
+    for node_id, parent_id in parent_lookup.items():
+        if parent_id and parent_id in by_id:
+            children_map.setdefault(parent_id, []).append(node_id)
+        else:
+            root_ids.append(node_id)
 
-    # 트리 빌드: child node 의 children 을 채움
-    for parent_id, child_ids in children_map.items():
-        parent_node = by_id[parent_id]
-        # dataclass(frozen=True) 라 직접 children 변경 불가 → replace 패턴
-        from dataclasses import replace
+    def build(node_id: str) -> LayoutNode:
+        return replace(
+            by_id[node_id],
+            children=[build(child) for child in children_map.get(node_id, [])],
+        )
 
-        children_list = [by_id[cid] for cid in child_ids]
-        by_id[parent_id] = replace(parent_node, children=children_list)
-
-    # 부모 변경이 있었던 경우 by_id 가 갱신되었으므로 다시 자식 참조도 갱신 필요
-    # 방법: post-order 로 다시 빌드. 실제로 deepest-first 순서로 children 연결.
-    # 위 단순 replace 는 root 갱신 시점의 children 이 옛 LayoutNode 가리킴.
-    # 정확히 빌드하려면 post-order 필요.
-
-    # post-order: leaf 부터 빌드
-    finalized: dict[str, LayoutNode] = {}
-    # 자식 id 가 없는 노드부터 처리
-    pending = list(order)
-    while pending:
-        progress = False
-        for child_id in list(pending):
-            child_ids = children_map.get(child_id, [])
-            if all(cid in finalized for cid in child_ids):
-                base = by_id[child_id]
-                from dataclasses import replace
-
-                finalized[child_id] = replace(
-                    base,
-                    children=[finalized[cid] for cid in child_ids],
-                )
-                pending.remove(child_id)
-                progress = True
-        if not progress:
-            # 순환 참조 등 — 남은 노드는 children 비운 채로 finalize
-            for child_id in pending:
-                finalized[child_id] = by_id[child_id]
-            break
-
-    # 최상위 (parent_id 없거나 미존재) 만 root 로 반환, 입력 순서 유지
-    roots: list[LayoutNode] = []
-    for nid in order:
-        pid = parent_lookup[nid]
-        if not pid or pid not in by_id:
-            roots.append(finalized[nid])
-    return roots
+    return [build(node_id) for node_id in root_ids]

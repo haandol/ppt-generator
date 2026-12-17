@@ -89,151 +89,121 @@ def _parse_design_doc(data: dict | None) -> DesignDoc | None:
     )
 
 
-def parse_slide_spec(data: dict) -> PptxSlideSpec:
-    """JSON dict를 PptxSlideSpec dataclass로 변환."""
-    textboxes: list[PptxTextBox] = []
-    for tb in data.get("textboxes", []):
-        paragraphs: list[PptxParagraph] = []
-        for p in tb.get("paragraphs", []):
-            runs: list[PptxTextRun] = []
-            for r in p.get("runs", []):
-                runs.append(
-                    PptxTextRun(
-                        text=r.get("text", ""),
-                        font_size_pt=r.get("font_size_pt"),
-                        color=r.get("color"),
-                        bold=r.get("bold", False),
-                        italic=r.get("italic", False),
-                        font_family=r.get("font_family"),
-                        href=r.get("href"),
-                        font_name=r.get("font_name"),
-                    )
+def _parse_paragraphs(items: list[dict]) -> list[PptxParagraph]:
+    """텍스트박스와 도형이 공유하는 문단·런 JSON 을 dataclass 로 변환한다."""
+    return [
+        PptxParagraph(
+            runs=[
+                PptxTextRun(
+                    text=r.get("text", ""),
+                    font_size_pt=r.get("font_size_pt"),
+                    color=r.get("color"),
+                    bold=r.get("bold", False),
+                    italic=r.get("italic", False),
+                    font_family=r.get("font_family"),
+                    href=r.get("href"),
+                    font_name=r.get("font_name"),
                 )
-            paragraphs.append(
-                PptxParagraph(
-                    runs=runs,
-                    bullet_level=p.get("bullet_level", -1),
-                    alignment=p.get("alignment"),
-                    space_before_pt=p.get("space_before_pt"),
-                    space_after_pt=p.get("space_after_pt"),
-                    margin_left_px=p.get("margin_left_px"),
-                    indent_px=p.get("indent_px"),
-                    default_tab_size_px=p.get("default_tab_size_px"),
-                )
-            )
-        textboxes.append(
-            PptxTextBox(
-                left_px=tb.get("left_px", 0),
-                top_px=tb.get("top_px", 0),
-                width_px=tb.get("width_px", 100),
-                height_px=tb.get("height_px", 50),
-                paragraphs=paragraphs,
-                line_spacing_pt=tb.get("line_spacing_pt"),
-                line_spacing_is_default=tb.get("line_spacing_is_default", False),
-                vertical_alignment=tb.get("vertical_alignment") or "top",
-                autofit=tb.get("autofit") or "shrink",
-                autofit_font_scale=tb.get("autofit_font_scale"),
-                padding_left_px=tb.get("padding_left_px"),
-                padding_right_px=tb.get("padding_right_px"),
-                padding_top_px=tb.get("padding_top_px"),
-                padding_bottom_px=tb.get("padding_bottom_px"),
-                z_index=tb.get("z_index"),
-                grid_cell=tb.get("grid_cell"),
-                component_id=tb.get("component_id"),
-                animation=parse_animation(tb.get("animation")),
-            )
+                for r in p.get("runs", [])
+            ],
+            bullet_level=p.get("bullet_level", -1),
+            alignment=p.get("alignment"),
+            space_before_pt=p.get("space_before_pt"),
+            space_after_pt=p.get("space_after_pt"),
+            margin_left_px=p.get("margin_left_px"),
+            indent_px=p.get("indent_px"),
+            default_tab_size_px=p.get("default_tab_size_px"),
         )
-
-    shapes: list[PptxShape] = []
-    for s in data.get("shapes", []):
-        shape_paragraphs: list[PptxParagraph] = []
-        for p in s.get("paragraphs", []):
-            s_runs: list[PptxTextRun] = []
-            for r in p.get("runs", []):
-                s_runs.append(
-                    PptxTextRun(
-                        text=r.get("text", ""),
-                        font_size_pt=r.get("font_size_pt"),
-                        color=r.get("color"),
-                        bold=r.get("bold", False),
-                        italic=r.get("italic", False),
-                        font_family=r.get("font_family"),
-                        href=r.get("href"),
-                        font_name=r.get("font_name"),
-                    )
-                )
-            shape_paragraphs.append(
-                PptxParagraph(
-                    runs=s_runs,
-                    bullet_level=p.get("bullet_level", -1),
-                    alignment=p.get("alignment"),
-                    space_before_pt=p.get("space_before_pt"),
-                    space_after_pt=p.get("space_after_pt"),
-                    margin_left_px=p.get("margin_left_px"),
-                    indent_px=p.get("indent_px"),
-                    default_tab_size_px=p.get("default_tab_size_px"),
-                )
-            )
-        shapes.append(
-            PptxShape(
-                left_px=s.get("left_px", 0),
-                top_px=s.get("top_px", 0),
-                width_px=s.get("width_px", 100),
-                height_px=s.get("height_px", 50),
-                shape_type=s.get("shape_type", "rectangle"),
-                fill_color=s.get("fill_color"),
-                fill_gradient=_parse_linear_gradient(s.get("fill_gradient")),
-                border_color=s.get("border_color"),
-                border_width_pt=s.get("border_width_pt"),
-                corner_radius_px=s.get("corner_radius_px"),
-                text=s.get("text"),
-                text_color=s.get("text_color"),
-                text_size_pt=s.get("text_size_pt"),
-                text_bold=s.get("text_bold", False),
-                paragraphs=shape_paragraphs,
-                line_spacing_pt=s.get("line_spacing_pt"),
-                line_spacing_is_default=s.get("line_spacing_is_default", False),
-                padding_left_px=s.get("padding_left_px"),
-                padding_right_px=s.get("padding_right_px"),
-                padding_top_px=s.get("padding_top_px"),
-                padding_bottom_px=s.get("padding_bottom_px"),
-                vertical_alignment=s.get("vertical_alignment") or "top",
-                end_arrow=s.get("end_arrow", False),
-                start_arrow=s.get("start_arrow", False),
-                dash_style=s.get("dash_style"),
-                svg_path=s.get("svg_path"),
-                elbow_points=s.get("elbow_points"),
-                autofit_mode=s.get("autofit_mode", "expand_height"),
-                z_index=s.get("z_index"),
-                grid_cell=s.get("grid_cell"),
-                component_id=s.get("component_id"),
-                rotation=s.get("rotation", 0.0),
-                animation=parse_animation(s.get("animation")),
-            )
-        )
-
-    images: list[PptxImage] = [
-        PptxImage(
-            left_px=img.get("left_px", 0),
-            top_px=img.get("top_px", 0),
-            width_px=img.get("width_px", 0),
-            height_px=img.get("height_px", 0),
-            src=img.get("src", ""),
-            image_path=img.get("image_path", ""),
-            corner_radius_px=img.get("corner_radius_px"),
-            z_index=img.get("z_index"),
-            grid_cell=img.get("grid_cell"),
-            animation=parse_animation(img.get("animation")),
-        )
-        for img in data.get("images", [])
+        for p in items
     ]
 
+
+def _parse_textbox(tb: dict) -> PptxTextBox:
+    return PptxTextBox(
+        left_px=tb.get("left_px", 0),
+        top_px=tb.get("top_px", 0),
+        width_px=tb.get("width_px", 100),
+        height_px=tb.get("height_px", 50),
+        paragraphs=_parse_paragraphs(tb.get("paragraphs", [])),
+        line_spacing_pt=tb.get("line_spacing_pt"),
+        line_spacing_is_default=tb.get("line_spacing_is_default", False),
+        vertical_alignment=tb.get("vertical_alignment") or "top",
+        autofit=tb.get("autofit") or "shrink",
+        autofit_font_scale=tb.get("autofit_font_scale"),
+        padding_left_px=tb.get("padding_left_px"),
+        padding_right_px=tb.get("padding_right_px"),
+        padding_top_px=tb.get("padding_top_px"),
+        padding_bottom_px=tb.get("padding_bottom_px"),
+        z_index=tb.get("z_index"),
+        grid_cell=tb.get("grid_cell"),
+        component_id=tb.get("component_id"),
+        animation=parse_animation(tb.get("animation")),
+    )
+
+
+def _parse_shape(s: dict) -> PptxShape:
+    return PptxShape(
+        left_px=s.get("left_px", 0),
+        top_px=s.get("top_px", 0),
+        width_px=s.get("width_px", 100),
+        height_px=s.get("height_px", 50),
+        shape_type=s.get("shape_type", "rectangle"),
+        fill_color=s.get("fill_color"),
+        fill_gradient=_parse_linear_gradient(s.get("fill_gradient")),
+        border_color=s.get("border_color"),
+        border_width_pt=s.get("border_width_pt"),
+        corner_radius_px=s.get("corner_radius_px"),
+        text=s.get("text"),
+        text_color=s.get("text_color"),
+        text_size_pt=s.get("text_size_pt"),
+        text_bold=s.get("text_bold", False),
+        paragraphs=_parse_paragraphs(s.get("paragraphs", [])),
+        line_spacing_pt=s.get("line_spacing_pt"),
+        line_spacing_is_default=s.get("line_spacing_is_default", False),
+        padding_left_px=s.get("padding_left_px"),
+        padding_right_px=s.get("padding_right_px"),
+        padding_top_px=s.get("padding_top_px"),
+        padding_bottom_px=s.get("padding_bottom_px"),
+        vertical_alignment=s.get("vertical_alignment") or "top",
+        end_arrow=s.get("end_arrow", False),
+        start_arrow=s.get("start_arrow", False),
+        dash_style=s.get("dash_style"),
+        svg_path=s.get("svg_path"),
+        elbow_points=s.get("elbow_points"),
+        # 저장 JSON 에 키가 없으면 레거시 기본값 expand_height 로 읽는다
+        # (dataclass 기본값 shrink_text 와 다르다).
+        autofit_mode=s.get("autofit_mode", "expand_height"),
+        z_index=s.get("z_index"),
+        grid_cell=s.get("grid_cell"),
+        component_id=s.get("component_id"),
+        rotation=s.get("rotation", 0.0),
+        animation=parse_animation(s.get("animation")),
+    )
+
+
+def _parse_image(img: dict) -> PptxImage:
+    return PptxImage(
+        left_px=img.get("left_px", 0),
+        top_px=img.get("top_px", 0),
+        width_px=img.get("width_px", 0),
+        height_px=img.get("height_px", 0),
+        src=img.get("src", ""),
+        image_path=img.get("image_path", ""),
+        corner_radius_px=img.get("corner_radius_px"),
+        z_index=img.get("z_index"),
+        grid_cell=img.get("grid_cell"),
+        animation=parse_animation(img.get("animation")),
+    )
+
+
+def parse_slide_spec(data: dict) -> PptxSlideSpec:
+    """JSON dict를 PptxSlideSpec dataclass로 변환."""
     return PptxSlideSpec(
         background_color=data.get("background_color"),
         background_image_src=data.get("background_image_src", ""),
-        textboxes=textboxes,
-        shapes=shapes,
-        images=images,
+        textboxes=[_parse_textbox(tb) for tb in data.get("textboxes", [])],
+        shapes=[_parse_shape(s) for s in data.get("shapes", [])],
+        images=[_parse_image(img) for img in data.get("images", [])],
         speaker_notes=data.get("speaker_notes", ""),
         slide_type=data.get("slide_type", "content"),
         grid_plan=_parse_grid_plan(data.get("grid_plan")),
@@ -244,14 +214,10 @@ def parse_slide_spec(data: dict) -> PptxSlideSpec:
 
 def parse_slide_spec_json(json_str: str) -> PptxSlideSpec:
     """JSON 문자열을 단일 PptxSlideSpec으로 역직렬화."""
-    data = json.loads(json_str)
-    return parse_slide_spec(data)
+    return parse_slide_spec(json.loads(json_str))
 
 
 def parse_design_spec_json(json_str: str) -> DesignSpec:
     """JSON 문자열을 DesignSpec으로 역직렬화."""
     data = json.loads(json_str)
-    slides: list[PptxSlideSpec] = []
-    for slide_data in data.get("slides", []):
-        slides.append(parse_slide_spec(slide_data))
-    return DesignSpec(slides=slides)
+    return DesignSpec(slides=[parse_slide_spec(s) for s in data.get("slides", [])])

@@ -38,9 +38,6 @@ from ppt_generator.interfaces.output_models.elements import (
     TransitionOutput as TransitionOutput,
 )
 from ppt_generator.interfaces.output_models.elements import (
-    _convert_paragraphs as _convert_paragraphs,
-)
-from ppt_generator.interfaces.output_models.elements import (
     shape_output_to_dataclass as shape_output_to_dataclass,
 )
 from ppt_generator.interfaces.output_models.elements import (
@@ -60,12 +57,6 @@ from ppt_generator.interfaces.output_models.layout import (
 )
 from ppt_generator.interfaces.output_models.layout import (
     LayoutNodeOutput as LayoutNodeOutput,
-)
-from ppt_generator.interfaces.output_models.layout import (
-    _convert_flat_layout as _convert_flat_layout,
-)
-from ppt_generator.interfaces.output_models.layout import (
-    _duplicate_values as _duplicate_values,
 )
 from ppt_generator.interfaces.output_models.modification import (
     BackfillDesignDocOutput as BackfillDesignDocOutput,
@@ -120,27 +111,6 @@ from ppt_generator.interfaces.output_models.slides import (
 )
 from ppt_generator.interfaces.output_models.slides import (
     TitleSlideSpecOutput as TitleSlideSpecOutput,
-)
-from ppt_generator.interfaces.output_models.slides import (
-    _BaseSlideSpecOutput as _BaseSlideSpecOutput,
-)
-from ppt_generator.interfaces.output_models.slides import (
-    _is_arrow_attachable_output_box as _is_arrow_attachable_output_box,
-)
-from ppt_generator.interfaces.output_models.slides import (
-    _point_box_penetration_depth as _point_box_penetration_depth,
-)
-from ppt_generator.interfaces.output_models.slides import (
-    _require_non_empty_text as _require_non_empty_text,
-)
-from ppt_generator.interfaces.output_models.slides import (
-    _shape_output_has_text as _shape_output_has_text,
-)
-from ppt_generator.interfaces.output_models.slides import (
-    _textbox_for_role as _textbox_for_role,
-)
-from ppt_generator.interfaces.output_models.slides import (
-    _validate_simple_canvas as _validate_simple_canvas,
 )
 from ppt_generator.interfaces.output_models.slides import (
     slide_spec_output_model as slide_spec_output_model,
