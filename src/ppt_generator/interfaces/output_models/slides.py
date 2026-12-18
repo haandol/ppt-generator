@@ -215,6 +215,10 @@ class ContentSlideSpecOutput(_BaseSlideSpecOutput):
                 or _is_thin_untexted_shape(shape, has_text=has_text)
                 or (not has_text and not shape.component_id and not shape.grid_cell)
             ):
+                # 장식용 연결선·얇은 도형은 링크를 생략할 수 있지만, 명시한 링크는
+                # 의미 있는 요소로 보고 leaf 대응에 집계한다.
+                if shape.component_id:
+                    refs.append(shape.component_id)
                 continue
             if not shape.component_id:
                 raise ValueError(f"shape[{index}] component_id is required")
