@@ -387,8 +387,32 @@ def cmd_run(args: argparse.Namespace) -> None:
                 for case_id in outline_cases:
                     samples.append(Sample("outline", case_id, condition, rep))
 
+    reused: dict[tuple[str, str, str, int], str] = {}
+    if args.reuse_generations:
+        for item in json.loads(args.reuse_generations.read_text(encoding="utf-8")):
+            key = (item["kind"], item["case"], item["condition"], item["rep"])
+            reused[key] = item["raw"]
+
+    def rescore(sample: Sample, validate: Any) -> dict[str, Any]:
+        raw = reused[(sample.kind, sample.case_id, sample.condition, sample.rep)]
+        try:
+            return {"valid": True, "raw": raw, "parsed": validate(raw), "errors": []}
+        except Exception as exc:  # noqa: BLE001 — 저장된 최종 응답의 검증 실패 기록
+            return {"valid": False, "raw": raw, "errors": [str(exc)[:2000]]}
+
     def run_sample(sample: Sample) -> Sample:
         task = conditions[sample.condition][sample.kind][sample.case_id]
+        if reused:
+            if sample.kind == "design":
+                sample.result = rescore(sample, validate_design)
+            else:
+                from ppt_generator.interfaces.schemas import OutlineRequest
+
+                request = OutlineRequest(**outline_cases[sample.case_id]["request"])
+                sample.result = rescore(
+                    sample, lambda text: outline_service.ingest(text, request)
+                )
+            return sample
         if sample.kind == "design":
             sample.result = generate(llm, args.model, task, validate_design)
         else:
@@ -602,6 +626,11 @@ def main() -> None:
     run.add_argument("--only", nargs="*", help="design case ids to run")
     run.add_argument("--skip-outline", action="store_true")
     run.add_argument("--out", type=Path)
+    run.add_argument(
+        "--reuse-generations",
+        type=Path,
+        help="re-score a previous generations.json without calling the generator",
+    )
     run.add_argument(
         "--chromium",
         default=os.environ.get("EVAL_CHROMIUM"),

@@ -30,5 +30,7 @@ uv run --group visual-qa --with boto3 python evals/on_screen_copy/run_eval.py ru
 ```
 
 Use `--model`/`--judge-model` for other Bedrock models and `--chromium <path>` (or
-`EVAL_CHROMIUM`) when the Playwright-managed browser is missing. Results go to
-`output/evals/` (`summary.md`, `results.json`, rendered PNG/HTML).
+`EVAL_CHROMIUM`) when the Playwright-managed browser is missing.
+`--reuse-generations <dir>/generations.json` re-validates, renders and judges a previous
+run without calling the generator again. Results go to `output/evals/` (`summary.md`,
+`results.json`, rendered PNG/HTML).
