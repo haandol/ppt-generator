@@ -18,7 +18,13 @@ Each case has a visual form (before/after, flow, part-to-whole, timeline) except
 - `keep_recall`: share of required facts still visible (should stay 1.0)
 - `visible_chars`, `long_items` (text items of 30+ characters)
 - `lines` / `block_shapes`: connectors and block shapes as a structural signal
-- Pairwise judge: a model compares rendered screenshots blind, in both orders
+- Rubric (ADR design/0020), computed through the same server code the
+  `ppt-copy-review` skill uses:
+  - `load_score` / `load_index`: deterministic cognitive load (axis 1, 1 light – 5 heavy)
+  - `info_value`, `viz_fit`: judge-model axes 2–3 (1–5, 5 best); `fact_pass`: gate share
+  - `needs_revision`: share of slides that meet a regeneration condition
+- Pairwise judge: a model compares rendered screenshots blind against the baseline, in
+  both orders
 - Outline: `filler_hits`, `keep_recall`, bullets share and layout plans proposing a visual form
 
 ## Run
@@ -31,6 +37,11 @@ uv run --group visual-qa --with boto3 python evals/on_screen_copy/run_eval.py ru
 
 Use `--model`/`--judge-model` for other Bedrock models and `--chromium <path>` (or
 `EVAL_CHROMIUM`) when the Playwright-managed browser is missing.
+`--skip-rubric` drops the judge-model rubric axes (cognitive load is still computed).
+`--loop` adds a `candidate_loop` condition that replays the `ppt-design` generation loop:
+a candidate slide below the rubric bar is regenerated with the rubric feedback, up to the
+server's revision limit, and `rounds` counts those regenerations. It needs
+`--candidate-src` to be this repository's `src`.
 `--reuse-generations <dir>/generations.json` re-validates, renders and judges a previous
 run without calling the generator again. Results go to `output/evals/` (`summary.md`,
 `results.json`, rendered PNG/HTML).
