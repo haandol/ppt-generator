@@ -96,3 +96,54 @@ class DeckReviewOutput(BaseModel):
     def derive_high_severity(self) -> "DeckReviewOutput":
         self.has_high_severity = any(issue.severity == "high" for issue in self.issues)
         return self
+
+
+class CopyReviewFinding(BaseModel):
+    """rubric 점수의 근거 — 대상 문구·요소, 문제, 개선 방향."""
+
+    target: str = Field(min_length=1)
+    issue: str = Field(min_length=1)
+    suggestion: str = Field(min_length=1)
+
+
+class CopyReviewSlide(BaseModel):
+    """슬라이드 하나의 축 2·3 점수와 사실 보존 게이트 (ADR design/0020)."""
+
+    slide_index: int = Field(ge=1)
+    information_value: int = Field(ge=1, le=5)
+    information_findings: list[CopyReviewFinding] = Field(default_factory=list)
+    visualization_fit: int = Field(ge=1, le=5)
+    visualization_findings: list[CopyReviewFinding] = Field(default_factory=list)
+    fact_preservation: Literal["pass", "fail"]
+    missing_facts: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def require_evidence(self) -> "CopyReviewSlide":
+        if self.information_value <= 3 and not self.information_findings:
+            raise ValueError(
+                f"slide {self.slide_index}: information_value <= 3 needs a finding"
+            )
+        if self.visualization_fit <= 3 and not self.visualization_findings:
+            raise ValueError(
+                f"slide {self.slide_index}: visualization_fit <= 3 needs a finding"
+            )
+        if self.fact_preservation == "fail" and not any(
+            fact.strip() for fact in self.missing_facts
+        ):
+            raise ValueError(
+                f"slide {self.slide_index}: fact_preservation fail needs missing_facts"
+            )
+        return self
+
+
+class CopyReviewOutput(BaseModel):
+    """화면 문구 rubric 평가 응답. 슬라이드마다 한 항목."""
+
+    slides: list[CopyReviewSlide] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def unique_slides(self) -> "CopyReviewOutput":
+        indices = [slide.slide_index for slide in self.slides]
+        if len(set(indices)) != len(indices):
+            raise ValueError("copy review slide_index values must be unique")
+        return self

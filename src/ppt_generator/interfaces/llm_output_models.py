@@ -80,6 +80,15 @@ from ppt_generator.interfaces.output_models.outline import (
     SlideOutlineOutput as SlideOutlineOutput,
 )
 from ppt_generator.interfaces.output_models.review import (
+    CopyReviewFinding as CopyReviewFinding,
+)
+from ppt_generator.interfaces.output_models.review import (
+    CopyReviewOutput as CopyReviewOutput,
+)
+from ppt_generator.interfaces.output_models.review import (
+    CopyReviewSlide as CopyReviewSlide,
+)
+from ppt_generator.interfaces.output_models.review import (
     DeckReviewIssue as DeckReviewIssue,
 )
 from ppt_generator.interfaces.output_models.review import (

@@ -20,7 +20,11 @@ description: Turn an existing outline into a ppt-generator deck, coordinate desi
 3. `mcp__ppt-generator__ingest_design_slide(project_id, slide_index, spec_json, generation_context)`.
    같은 prepare의 `generation_context`를 전달한다. 입력 노트를 보존하고 이 단계에서
    대본을 다시 쓰지 않는다. 반환된 overflow와 lint를 모아 판단한다.
-4. 모든 슬라이드가 저장되면 `mcp__ppt-generator__finalize_design_spec(project_id, overflow_json)`.
+4. content 슬라이드를 `ppt-copy-review`로 평가한다. `needs_revision` 슬라이드는 그 스킬의
+   생성 루프 재생성 절차대로 `revision_feedback`을 전달해 최대 2회 다시 생성하고, 그 뒤에도
+   미달이면 사용자에게 선택지를 묻는다.
+5. 모든 슬라이드가 저장되면 `mcp__ppt-generator__finalize_design_spec(project_id, overflow_json)`.
+   `cognitive_load_summary`로 덱 전체 부담을 확인한다.
 
 ## 대본과 덱 검토
 

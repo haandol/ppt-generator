@@ -88,6 +88,10 @@ VISUAL_QA_FIX_SYSTEM_PROMPT = _load("visual_qa_fix.prompt.md") + "\n\n" + _LINE_
 DESIGN_REVIEW_SYSTEM_PROMPT = _load("design_review.prompt.md")
 DECK_REVIEW_SYSTEM_PROMPT = _load("deck_review.prompt.md")
 
+# on-screen copy rubric (ADR design/0020)
+COPY_REVIEW_SYSTEM_PROMPT = _load("copy_review_system.prompt.md")
+COPY_REVISION_FEEDBACK_TEMPLATE = _load("copy_revision_feedback.prompt.md")
+
 # component-level partial modification
 COMPONENT_MODIFY_SYSTEM_PROMPT = (
     _load("component_modify_system.prompt.md") + "\n\n" + _LINE_GEOMETRY
@@ -114,6 +118,8 @@ __all__ = [
     "VISUAL_QA_FIX_SYSTEM_PROMPT",
     "DESIGN_REVIEW_SYSTEM_PROMPT",
     "DECK_REVIEW_SYSTEM_PROMPT",
+    "COPY_REVIEW_SYSTEM_PROMPT",
+    "COPY_REVISION_FEEDBACK_TEMPLATE",
     "COMPONENT_MODIFY_SYSTEM_PROMPT",
     "COMPONENT_MODIFY_USER_PROMPT_TEMPLATE",
     "BACKFILL_DESIGN_DOC_SYSTEM_PROMPT",

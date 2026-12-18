@@ -19,8 +19,8 @@ the generating. See the ADR index under [`docs/adr/`](docs/adr/) for the design 
 ## 1. Install as a Claude Code plugin (recommended)
 
 The repo ships as a Claude Code plugin (manifest at `.claude-plugin/plugin.json`) that
-registers the MCP server and the `ppt-outline` / `ppt-design` / `ppt-speaker-script` / `ppt-modify` /
-`ppt-visual-qa` skills which drive the prepare→generate→ingest workflow.
+registers the MCP server and the `ppt-outline` / `ppt-design` / `ppt-copy-review` /
+`ppt-speaker-script` / `ppt-modify` / `ppt-visual-qa` skills which drive the prepare→generate→ingest workflow.
 
 Add the marketplace and install the plugin from within Claude Code:
 

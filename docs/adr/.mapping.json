@@ -128,6 +128,11 @@
           "path": "docs/adr/design/0019-background-image-deterministic-per-project.md",
           "status": "Accepted (2026-06-16)",
           "summary": "배경 이미지 선택을 프로젝트 단위로 결정론화한다"
+        },
+        {
+          "path": "docs/adr/design/0020-cognitive-load-rubric.md",
+          "status": "Accepted (2026-12-18)",
+          "summary": "화면 인지부하 점수(결정적)와 정보 가치·시각화 rubric으로 슬라이드를 평가하고 생성 루프에서 재생성"
         }
       ]
     },

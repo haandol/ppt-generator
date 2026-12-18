@@ -12,8 +12,9 @@ render), and the client generates the JSON in between. Details live under `docs/
 
 ```
 .claude-plugin/            # Plugin manifest (runs the MCP server via uv)
-skills/                    # Client workflows: ppt-outline, ppt-design, ppt-speaker-script,
-                           # ppt-modify, ppt-visual-qa, ppt-import-verify, presentation-design
+skills/                    # Client workflows: ppt-outline, ppt-design, ppt-copy-review,
+                           # ppt-speaker-script, ppt-modify, ppt-visual-qa, ppt-import-verify,
+                           # presentation-design
 .kiro/                     # Kiro steering + MCP config example
 src/ppt_generator/
 ├── server.py              # MCP server entry point + server instructions

@@ -13,6 +13,10 @@ from ppt_generator.tools.design.handlers.component_edit import (
     handle_ingest_modify_component,
     handle_prepare_modify_component,
 )
+from ppt_generator.tools.design.handlers.copy_review import (
+    handle_ingest_copy_review,
+    handle_prepare_copy_review,
+)
 from ppt_generator.tools.design.handlers.deps import DesignDeps
 from ppt_generator.tools.design.handlers.generation import (
     handle_finalize_design_spec,
@@ -125,6 +129,7 @@ def register_design_tools(
         outline_json: str = "",
         total_slides: int = 0,
         color_theme: str = "dark",
+        revision_feedback: str = "",
     ) -> str:
         """Prepares the prompt + JSON schema for the CLIENT to generate ONE slide's design spec.
 
@@ -144,6 +149,9 @@ def register_design_tools(
             outline_json: Full outline JSON. Optional if project_id has a saved outline.
             total_slides: Total slide count (0 = infer from outline).
             color_theme: Color theme ("dark" or "light").
+            revision_feedback: Optional `revision_feedback` text returned by
+                `ingest_copy_review` when regenerating a slide that failed the
+                on-screen copy rubric. Pass it verbatim.
 
         Returns:
             JSON with system_prompt, user_prompt, response_schema, slide_type,
@@ -156,6 +164,7 @@ def register_design_tools(
             outline_json=outline_json,
             total_slides=total_slides,
             color_theme=color_theme,
+            revision_feedback=revision_feedback,
         )
 
     @mcp.tool()
@@ -285,6 +294,7 @@ def register_design_tools(
         slide_type: str = "content",
         speaker_notes: str = "",
         color_theme: str = "dark",
+        revision_feedback: str = "",
     ) -> str:
         """Prepares to add or update ONE slide without changing project files.
 
@@ -304,6 +314,8 @@ def register_design_tools(
             slide_type: "title" | "content" | "closing" | "agenda" (default: "content").
             speaker_notes: Optional speaker notes.
             color_theme: Color theme ("dark" or "light").
+            revision_feedback: Optional `revision_feedback` text returned by
+                `ingest_copy_review`; pass it verbatim when regenerating.
 
         Returns:
             JSON with prompts, response_schema, action, project_id, edit_context.
@@ -319,6 +331,7 @@ def register_design_tools(
             slide_type=slide_type,
             speaker_notes=speaker_notes,
             color_theme=color_theme,
+            revision_feedback=revision_feedback,
         )
 
     @mcp.tool()
@@ -540,6 +553,52 @@ def register_design_tools(
     ) -> str:
         """Validates a deck review result and reports semantic issues without editing."""
         return handle_ingest_deck_review(
+            deps,
+            project_id=project_id,
+            review_json=review_json,
+            review_context=review_context,
+        )
+
+    @mcp.tool()
+    def prepare_copy_review(
+        project_id: str,
+        slide_indices: str = "",
+    ) -> str:
+        """Prepares a read-only on-screen copy rubric evaluation for content slides.
+
+        No LLM call. The server computes each slide's deterministic cognitive load
+        (text grows fast, images moderately, diagrams slowly; score 1 = light to
+        5 = overloaded) and returns the rubric for information value and
+        visualization fit (1-5, 5 best) plus the fact-preservation gate. Generate
+        JSON matching `response_schema`, then call `ingest_copy_review`.
+
+        Args:
+            project_id: Project ID (required).
+            slide_indices: 1-based comma-separated content slides (e.g. "2,4").
+                Empty = every content slide; title/closing slides only get
+                cognitive load.
+
+        Returns:
+            JSON with prompts, response_schema, slide_indices, previous_reviews
+            (saved scores with stale flags) and review_context.
+        """
+        return handle_prepare_copy_review(
+            deps, project_id=project_id, slide_indices=slide_indices
+        )
+
+    @mcp.tool()
+    def ingest_copy_review(
+        project_id: str,
+        review_json: str,
+        review_context: str,
+    ) -> str:
+        """Validates and saves an on-screen copy rubric evaluation without editing slides.
+
+        Returns per-slide scores, `needs_revision` with reasons, and a
+        `revision_feedback` text for each slide that must be regenerated (pass it to
+        `prepare_design_slide` or `prepare_slide_edit`), plus the deck summary.
+        """
+        return handle_ingest_copy_review(
             deps,
             project_id=project_id,
             review_json=review_json,

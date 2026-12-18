@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from ppt_generator.interfaces.index_validation import require_positive_slide_index
 from ppt_generator.interfaces.schemas import LayoutNode, PptxSlideSpec
 from ppt_generator.interfaces.spec_utils import lint_slide_spec
+from ppt_generator.interfaces.spec_utils.cognitive_load import compute_cognitive_load
 from ppt_generator.interfaces.spec_utils.serializer import slide_spec_fingerprint
 from ppt_generator.tools.design.edit_context import (
     ProjectSnapshot,
@@ -276,6 +277,7 @@ def handle_ingest_modify_component(
             "slide_index": slide_index,
             "component_id": component_id,
             "modified_element": {"type": kind, "index": elem_idx},
+            "cognitive_load": compute_cognitive_load(new_spec).to_dict(),
         }
         if slide_lint.has_violations:
             result["lint"] = slide_lint.to_dict()
