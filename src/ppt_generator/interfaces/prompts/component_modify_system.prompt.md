@@ -34,5 +34,6 @@ Preserve the source language and content except where the user requested a chang
 The server keeps the element's current animation unless you return a new one; set it
 only when requested. Removing an animation belongs to the slide-edit workflow.
 When the request changes visible text, keep it factual and choose the simplest wording
-that cannot be misread.
+that cannot be misread. Leave out words that do not help the audience grasp the slide's
+core message, such as vague ranges, truisms or restatements of the title.
 </output_contract>

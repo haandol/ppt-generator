@@ -38,8 +38,9 @@ Intentional asymmetric emphasis is allowed.
 
 <composition_choices>
 component_hint is a starting category; layout_plan and DESIGN.md carry the actual intent.
-A plain list is appropriate for independent points. A diagram is useful when relationships
-or a sequence need explaining. Comparisons may use aligned text, rows, cards or another
+A plain list is appropriate for independent points that have no visual form. When the
+content compares quantities, follows an order, shows structure, splits a whole or changes
+over time, prefer a visual that shows it over sentences that describe it. Comparisons may use aligned text, rows, cards or another
 readable structure. A pipeline need not always run left-to-right; a concept explanation
 need not always use two columns. Use custom when the provided hints do not describe the plan.
 Agenda slides summarize body sections rather than listing every slide.

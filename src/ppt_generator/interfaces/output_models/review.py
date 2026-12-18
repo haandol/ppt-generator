@@ -69,6 +69,8 @@ class DeckReviewIssue(BaseModel):
         "agenda_mismatch",
         "conclusion_mismatch",
         "time_density",
+        "low_value_text",
+        "visualizable_text",
     ]
     severity: Literal["high", "medium"]
     slide_indices: list[int] = Field(min_length=1)

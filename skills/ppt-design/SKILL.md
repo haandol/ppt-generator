@@ -27,7 +27,7 @@ description: Turn an existing outline into a ppt-generator deck, coordinate desi
 `ppt-speaker-script`가 실제 덱에서 대본을 작성·검토·저장한 뒤 이 흐름으로 돌아온다.
 사용자의 대본 생략 요청은 존중한다. 이후 `mcp__ppt-generator__prepare_deck_review(project_id)`
 → 생성 → `mcp__ppt-generator__ingest_deck_review(project_id, review_json, review_context)`로
-근거·용어·반복·서사를 검토한다. 의미 변경이 기존 승인 범위를 벗어나면 사용자 결정을 받는다.
+근거·용어·반복·서사와 화면 문구의 정보 가치·시각화 여부를 검토한다. 의미 변경이 기존 승인 범위를 벗어나면 사용자 결정을 받는다.
 
 ## 시각 품질과 완료
 

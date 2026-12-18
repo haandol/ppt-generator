@@ -298,6 +298,53 @@ class TestContentSlideSpecOutput:
                 ],
             )
 
+    @staticmethod
+    def _arrow_payload(line_component_id: str | None) -> dict:
+        """화살표 leaf 를 선언하고 line 도형이 그 leaf 를 참조하는 content 응답."""
+        doc = _design_doc().model_dump()
+        doc["layout"].append(
+            {
+                "id": "root.arrow",
+                "parent_id": "root",
+                "kind": "component",
+                "cell_id": "c2",
+            }
+        )
+        line = {
+            "shape_type": "line",
+            "left_px": 380,
+            "top_px": 198,
+            "width_px": 80,
+            "height_px": 0,
+            "border_width_pt": 2,
+            "border_color": "#3B82F6",
+            "grid_cell": "c2",
+        }
+        if line_component_id:
+            line["component_id"] = line_component_id
+        return {
+            "grid_layout": _grid_layout().model_dump(),
+            "cell_assignment": _cell_assignment().model_dump(),
+            "design_doc": doc,
+            "textboxes": [_content_textbox()],
+            "shapes": [line],
+        }
+
+    def test_accepts_line_linked_to_its_component_leaf(self) -> None:
+        """의미 있는 화살표 line 이 leaf 를 참조하면 그 leaf 의 요소로 집계한다."""
+        output = ContentSlideSpecOutput.model_validate(
+            self._arrow_payload("root.arrow")
+        )
+        assert output.shapes[0].component_id == "root.arrow"
+
+    def test_rejects_arrow_leaf_without_any_element(self) -> None:
+        with pytest.raises(ValidationError, match="exactly one element"):
+            ContentSlideSpecOutput.model_validate(self._arrow_payload(None))
+
+    def test_rejects_line_referencing_unknown_leaf(self) -> None:
+        with pytest.raises(ValidationError, match="must reference leaves"):
+            ContentSlideSpecOutput.model_validate(self._arrow_payload("root.nope"))
+
     def test_rejects_unknown_grid_cell_reference_before_ingest(self) -> None:
         with pytest.raises(ValidationError, match="grid cells must be declared"):
             ContentSlideSpecOutput.model_validate(

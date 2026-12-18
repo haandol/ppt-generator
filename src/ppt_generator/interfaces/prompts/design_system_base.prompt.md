@@ -62,12 +62,26 @@ policy. Preserve the prepared policy and any explicit background choice.
 </rendering_guidance>
 
 <on_screen_copy>
-Write visible text for quick, unambiguous reading. Never state anything the supplied
-content does not support. Within that limit, prefer the simplest wording that cannot be
-misread: a title that states the slide's message, short phrases and plain words in the
-body, and no filler modifiers, repetition or side explanations. Keep numbers, units,
-conditions and limits whose removal would change the meaning. The speaker script carries
-the detailed explanation.
+Slide space and visible text spend the audience's attention. Every visible element must
+help the audience grasp this slide's core message.
+- Remove, rather than shorten, text whose removal would not change that understanding:
+  a range so wide it distinguishes nothing (e.g. "from minutes to days"), a truism that
+  holds for anything, a sentence restating the title, or meta text about the slide itself.
+  Subtitles, captions and footers are visible text too. When a vague phrase stands in
+  for values the content states precisely, show the precise values instead. Dropping
+  such text is not a meaning-changing omission.
+- Never state anything the supplied content does not support. Within that limit, prefer
+  the simplest wording that cannot be misread: a title that states the slide's message,
+  short phrases and plain words in the body, and no filler modifiers, repetition or side
+  explanations. Keep numbers, units, conditions and limits whose removal would change the
+  meaning. The speaker script carries the detailed explanation.
+- Show rather than describe when the content has a visual form: compared quantities,
+  order or flow, structure or relationships, part-to-whole, change over time and
+  before/after belong in shape position, size and connection with short labels, so the
+  point is seen at a glance instead of read and decoded. Keep text for claims and
+  definitions with no such form. Never invent relationships, data or proportions to
+  make a visual. State each fact once: do not restate in a caption or summary box what a
+  visual already shows, and let the title state the takeaway rather than list its values.
 </on_screen_copy>
 
 <animation_guidance>

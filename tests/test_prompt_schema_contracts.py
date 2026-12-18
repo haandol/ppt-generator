@@ -247,3 +247,57 @@ def test_prompt_examples_validate_against_response_model(
     for example in examples:
         model.model_validate(json.loads(example))
     (DeckReviewIssue,)
+
+
+def test_slide_prompts_remove_low_value_text_and_prefer_visuals() -> None:
+    """design/0018 화면 문구와 시각화 원칙 — 모든 슬라이드 타입 생성·편집 경로에 적용."""
+    for slide_type, prompt in DESIGN_SPEC_SYSTEM_PROMPTS.items():
+        section = re.search(r"<on_screen_copy>\n(.*?)\n</on_screen_copy>", prompt, re.S)
+        assert section, slide_type
+        copy = section.group(1)
+        assert "spend the audience's attention" in copy, slide_type
+        assert "Remove, rather than shorten" in copy, slide_type
+        assert "not a meaning-changing omission" in copy, slide_type
+        assert "show the precise values instead" in copy, slide_type
+        assert "Keep numbers, units," in copy, slide_type
+        assert "Show rather than describe" in copy, slide_type
+        assert "Never invent relationships, data or proportions" in copy, slide_type
+        assert "State each fact once" in copy, slide_type
+    assert "prefer a visual that shows it" in DESIGN_SPEC_SYSTEM_PROMPTS["content"]
+
+
+def test_component_modify_prompt_drops_low_value_text() -> None:
+    from ppt_generator.interfaces.constants import COMPONENT_MODIFY_SYSTEM_PROMPT
+
+    assert "do not help the audience grasp" in COMPONENT_MODIFY_SYSTEM_PROMPT
+
+
+def test_outline_prompt_selects_points_and_proposes_visual_form() -> None:
+    section = re.search(
+        r"<editorial_judgment>\n(.*?)\n</editorial_judgment>",
+        OUTLINE_SYSTEM_PROMPT,
+        re.S,
+    )
+    assert section
+    judgment = section.group(1)
+    assert "spend the audience's attention" in judgment
+    assert "drop points that carry" in judgment
+    assert "propose that form in layout_plan" in judgment
+    assert "build the point, problem statement and" in judgment
+
+
+@pytest.mark.parametrize("issue_type", ["low_value_text", "visualizable_text"])
+def test_deck_review_accepts_attention_issue_types(issue_type: str) -> None:
+    issue = DeckReviewIssue.model_validate(
+        {
+            "issue_type": issue_type,
+            "severity": "medium",
+            "slide_indices": [3],
+            "description": "결과 확인까지 몇 분에서 며칠 — 구분 정보 없음",
+            "suggested_action": "문구를 제거하거나 시각화로 대체",
+        }
+    )
+    assert issue.issue_type == issue_type
+    assert "Report low_value_text only when removal loses nothing" in (
+        DECK_REVIEW_SYSTEM_PROMPT
+    )
