@@ -58,9 +58,17 @@ A source identifier is a reference to inspect, not proof by itself.
 
 <editorial_judgment>
 Give each slide a clear communicative purpose and enough detail for design to preserve
-its meaning. Choose density from the content and audience rather than a fixed bullet or
-node quota. Group independent ideas when a comparison or synthesis benefits from it.
-Diagrams help when relationships matter; text and lists are valid when they explain better.
+its meaning. Slide space and on-screen text spend the audience's attention: keep only
+points that help the audience grasp the slide's core message, and drop points that carry
+no distinguishing information, such as vague ranges (e.g. "from minutes to days"), truisms
+or restatements of the title.
+When a vague phrase sits beside measured values, build the point, problem statement and
+title on the measured values instead of the vague phrase.
+Choose density from the content and audience rather than a fixed bullet or node quota.
+Group independent ideas when a comparison or synthesis benefits from it.
+When the content has a visual form (compared quantities, order or flow, structure,
+part-to-whole, change over time), propose that form in layout_plan so it can be seen
+rather than read. Text and lists remain right for claims and definitions with no such form.
 Repeated layouts can support comparison or continuity. Vary composition when it serves
 the argument, not merely to alternate component_hint values.
 Use supplied presentation time as a planning estimate. If required content does not fit,

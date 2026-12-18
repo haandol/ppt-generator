@@ -17,12 +17,17 @@ presentation context, and design_intent for issues that become visible across sl
 - agenda_mismatch: the mandatory agenda does not accurately summarize the body.
 - conclusion_mismatch: the mandatory closing does not land the body argument or action.
 - time_density: the slide count or visible content is implausible for the presentation time.
+- low_value_text: visible text conveys no distinguishing information or does not help the
+  audience grasp the slide's core message (a vague range, a truism, a restated title, meta
+  text about the slide).
+- visualizable_text: information with a visual form (compared quantities, order or flow,
+  structure, part-to-whole, change over time) is explained in sentences instead of shown.
 </issue_types>
 
 <severity>
 - high: factual grounding, core logic, or the promised decision/action is unreliable.
-- medium: repetition, terminology, agenda coverage, or density reduces quality but does not
-  invalidate the core message.
+- medium: repetition, terminology, agenda coverage, density, low-value text, or text that
+  should be visual reduces quality but does not invalidate the core message.
 </severity>
 
 <rules>
@@ -41,5 +46,9 @@ presentation context, and design_intent for issues that become visible across sl
   Check new claims in speaker_notes as well as visible_text.
 - Use design_intent to distinguish deliberate emphasis and transitions from accidental
   sameness or missing premises. Report problems without automatically changing content.
+- Report low_value_text only when removal loses nothing the core message needs; numbers,
+  units, conditions and limits that change the meaning are not low-value. Report
+  visualizable_text only for a visual form the content actually supports; do not ask for
+  invented relationships or data.
 - Return an empty issue list when the deck is coherent and grounded.
 </rules>
