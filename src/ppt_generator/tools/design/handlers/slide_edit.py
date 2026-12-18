@@ -10,8 +10,10 @@ from typing import TYPE_CHECKING
 
 from ppt_generator.interfaces.schemas import SlideOutline
 from ppt_generator.interfaces.spec_utils import lint_slide_spec
+from ppt_generator.interfaces.spec_utils.cognitive_load import compute_cognitive_load
 from ppt_generator.interfaces.utils import parse_outline_json
 from ppt_generator.tools.design.backgrounds import _enforce_background_color
+from ppt_generator.tools.design.copy_review import wrap_revision_feedback
 from ppt_generator.tools.design.edit_context import (
     ProjectSnapshot,
     SlideEditContext,
@@ -41,6 +43,7 @@ def handle_prepare_slide_edit(
     slide_type: str,
     speaker_notes: str,
     color_theme: str,
+    revision_feedback: str = "",
 ) -> str:
     """add/update 슬라이드 생성 태스크와 불변 편집 컨텍스트를 조립한다."""
     _validate_edit_request(
@@ -58,6 +61,7 @@ def handle_prepare_slide_edit(
     from ppt_generator.interfaces import bg_image_utils
 
     bg_image_utils.set_project_seed(project_id)
+    feedback = wrap_revision_feedback(revision_feedback)
 
     design_summary = project_service.load_design_summary(project_dir)
     if design_summary and design_summary.get("color_theme"):
@@ -76,6 +80,7 @@ def handle_prepare_slide_edit(
             speaker_notes=speaker_notes,
             color_theme=color_theme,
             design_summary=design_summary,
+            review_feedback=feedback,
         )
     else:
         prep = _prepare_update(
@@ -90,6 +95,7 @@ def handle_prepare_slide_edit(
             speaker_notes=speaker_notes,
             color_theme=color_theme,
             design_summary=design_summary,
+            review_feedback=feedback,
         )
 
     context = SlideEditContext(
@@ -250,6 +256,7 @@ def _handle_ingest_slide_edit_locked(
         }
         if slide_html_path:
             result["slide_html_path"] = slide_html_path
+        result["cognitive_load"] = compute_cognitive_load(spec).to_dict()
         if slide_lint.has_violations:
             result["lint"] = slide_lint.to_dict()
             result["lint_suggestion"] = (
@@ -276,6 +283,7 @@ def _prepare_add(
     speaker_notes: str,
     color_theme: str,
     design_summary: dict | None,
+    review_feedback: str = "",
 ) -> dict:
     """add: 파일 변경 없이 새 outline을 기준으로 생성 태스크를 만든다."""
     if not title or not content_summary:
@@ -328,6 +336,7 @@ def _prepare_add(
         prev_outline=prev_outline,
         next_outline=next_outline,
         design_directives=directives,
+        review_feedback=review_feedback,
     )
     task["_target_index"] = insert_idx
     task["_outline"] = outline_data
@@ -347,6 +356,7 @@ def _prepare_update(
     speaker_notes: str,
     color_theme: str,
     design_summary: dict | None,
+    review_feedback: str = "",
 ) -> dict:
     """update: 파일 변경 없이 정규화된 outline으로 생성 태스크를 만든다."""
     if slide_index < 1 or slide_index > slide_count:
@@ -407,6 +417,7 @@ def _prepare_update(
         total_slides=slide_count,
         color_theme=color_theme,
         design_directives=directives,
+        review_feedback=review_feedback,
     )
     task["_target_index"] = idx
     task["_outline"] = outline_data

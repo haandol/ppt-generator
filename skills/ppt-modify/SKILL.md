@@ -22,6 +22,8 @@ description: Edit an existing ppt-generator deck or import a PPTX for editing; c
 `mcp__ppt-generator__ingest_slide_edit(project_id, action, slide_index, spec_json, edit_context, color_theme)`.
 같은 action·인덱스·edit_context를 전달한다. add의 -1은 끝에 추가이며 title·content_summary가 필수다.
 임포트 덱의 update도 두 필드가 필요하다. 기존 슬라이드에서 확인한 정보를 사용해 채운다.
+수신 결과의 `cognitive_load`를 확인한다. add로 만든 content 슬라이드는 `ppt-copy-review`로 평가하고
+그 스킬의 재생성 절차를 따른다. update·단일 요소 수정은 점수를 보고하되 자동으로 다시 생성하지 않는다.
 
 단일 요소는 저장된 design_doc의 leaf id를 확인한 뒤
 `mcp__ppt-generator__prepare_modify_component(project_id, slide_index, component_id, instruction, color_theme)`.

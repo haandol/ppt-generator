@@ -22,6 +22,7 @@ inclusion: always
 | 아웃라인 → 슬라이드 생성 | `skills/ppt-design/SKILL.md` |
 | 발표 대본·발표자 노트 작성 및 수정 | `skills/ppt-speaker-script/SKILL.md` |
 | 슬라이드 추가·수정·삭제·이동, 외부 PPTX 임포트 | `skills/ppt-modify/SKILL.md` |
+| 화면 문구 rubric 평가·인지부하 점수, 미달 슬라이드 재생성 | `skills/ppt-copy-review/SKILL.md` |
 | 스크린샷 기반 시각 검사·저위험 patch | `skills/ppt-visual-qa/SKILL.md` |
 | 임포트 충실도 검증 | `skills/ppt-import-verify/SKILL.md` |
 | 사용자가 요청한 별도 art direction 탐색 | `skills/presentation-design/SKILL.md` |

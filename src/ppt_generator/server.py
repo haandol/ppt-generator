@@ -37,6 +37,9 @@ def create_server() -> FastMCP:
             '(call ONCE; skip if it returns {"skip": true}).\n'
             "3. For EACH slide (parallelize when supported): prepare_design_slide → generate spec JSON "
             "(matching response_schema) → ingest_design_slide.\n"
+            "   Then evaluate content slides with prepare_copy_review → generate → ingest_copy_review "
+            "(use the ppt-copy-review skill); regenerate a slide in needs_revision by passing its "
+            "revision_feedback to prepare_design_slide, at most twice per slide.\n"
             "4. finalize_design_spec once. Use the ppt-speaker-script skill: "
             "prepare_speaker_script → generate script JSON → ingest_speaker_script, "
             "echoing script_context unchanged. Skip script generation if the user asks to.\n"
@@ -53,6 +56,8 @@ def create_server() -> FastMCP:
             "- **Moving/deleting**: move_slide / delete_slide are pure file ops (no generation).\n"
             "- **Speaker notes only**: use ppt-speaker-script and the script prepare/ingest pair; "
             "do not regenerate the slide design. Recheck transitions after content/order changes.\n"
+            "- **On-screen copy rubric**: prepare_copy_review → generate → ingest_copy_review "
+            "(report-only; cognitive load is also returned by every slide ingest).\n"
             "- **Review**: prepare_review → generate → ingest_review (report-only; regenerate via prepare_slide_edit).\n"
             "- **Visual QA**: capture_slides → "
             "prepare_visual_qa_analysis → generate → ingest_visual_qa_analysis → (if issues) "

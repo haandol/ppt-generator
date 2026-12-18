@@ -596,6 +596,8 @@ class TestModifyComponentTool:
         assert result["project_id"] == project_id
         assert result["component_id"] == "right.box"
         assert result["modified_element"] == {"type": "shape", "index": 0}
+        # ADR design/0020: 단일 요소 수정 수신 결과도 인지부하 점수를 보고한다.
+        assert 1 <= result["cognitive_load"]["score"] <= 5
         # design_service.ingest_modify_component 가 호출됨
         assert ds.ingest_modify_component.called
         call_kwargs = ds.ingest_modify_component.call_args.kwargs

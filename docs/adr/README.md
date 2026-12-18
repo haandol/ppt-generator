@@ -67,6 +67,7 @@ docs/adr/
 - [0017 순환 다이어그램 마킹 + 화살표 방향 규칙](./design/0017-cycle-diagram-marking.md)
 - [0018 DESIGN.md 의 taste 레이어를 파이프라인 안에서 생성한다](./design/0018-design-md-taste-in-pipeline.md)
 - [0019 배경 이미지 선택을 프로젝트 단위로 결정론화](./design/0019-background-image-deterministic-per-project.md)
+- [0020 화면 인지부하 rubric과 생성 루프 평가](./design/0020-cognitive-load-rubric.md)
 
 ### lint — 디자인 스펙 lint
 

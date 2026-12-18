@@ -28,7 +28,9 @@ flowchart LR
     A["주제 입력"] --> B["prepare_outline\n→ 생성 →\ningest_outline"]
     B --> C["prepare_design_doc_draft\n→ 생성 →\ningest_design_doc_draft"]
     C --> D["per-slide:\nprepare_design_slide\n→ 생성 →\ningest_design_slide"]
-    D --> F["finalize_design_spec"]
+    D --> Q["prepare_copy_review\n→ 판단 → ingest_copy_review\n인지부하·정보 가치·시각화"]
+    Q -.->|"미달 슬라이드 재생성\n(최대 2회)"| D
+    Q --> F["finalize_design_spec"]
     F -.->|"개별 수정"| D
     F --> S["ppt-speaker-script\nprepare_speaker_script\n→ 생성 → ingest_speaker_script"]
     S --> R["prepare_deck_review\n→ 생성 → ingest_deck_review\n근거·중복·용어·서사 검토"]
@@ -125,8 +127,10 @@ Controller-Service 패턴 + 의존성 주입(DI)을 사용합니다:
 | `prepare_modify_component` | `ingest_modify_component` | 단일 컴포넌트 부분 수정 프롬프트 반환 → 정확히 한 요소에 적용·렌더 |
 | `prepare_review` | `ingest_review` | 슬라이드 디자인 규칙 리뷰 프롬프트 반환 → 이슈 리포트 (리포트 전용, 자동 재생성 없음) |
 | `prepare_deck_review` | `ingest_deck_review` | 덱 전체의 근거·가정·중복·용어·서사 검토 → 수정 범위 리포트 (리포트 전용) |
+| `prepare_copy_review` | `ingest_copy_review` | content 슬라이드의 화면 문구 rubric(정보 가치·시각화 적합도·사실 보존)과 결정적 인지부하 점수 → 재생성 여부·`revision_feedback` 반환, `copy_review.json` 저장 (리포트 전용) |
 
-- **finalize_design_spec** — 모든 슬라이드 ingest 완료 후 1회 호출. `slides.html` 조립 + 덱 전체 lint 실행.
+- **finalize_design_spec** — 모든 슬라이드 ingest 완료 후 1회 호출. `slides.html` 조립 + 덱 전체 lint 실행, 슬라이드별 인지부하 요약(`cognitive_load_summary`) 반환.
+- **인지부하 점수** — 슬라이드 수신 결과(`ingest_design_slide`, `ingest_slide_edit`, `ingest_modify_component`)는 `cognitive_load`(1 = 가벼움 … 5 = 과부하)를 함께 반환한다. 다시 생성할 때는 `ingest_copy_review`의 `revision_feedback`을 `prepare_design_slide`/`prepare_slide_edit`에 그대로 전달한다.
 - **ingest_backfill** — imported 슬라이드의 `prepare_modify_component` 가 `stage="backfill"` 을 반환한 경우 design_doc 트리를 backfill 하여 `available_components` 반환. 이후 유효한 component_id 로 `prepare_modify_component` 재호출.
 
 ### 파일 연산·내보내기 도구

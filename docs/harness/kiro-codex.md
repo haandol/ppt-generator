@@ -127,6 +127,7 @@ ppt-generator MCP 서버로 발표자료를 만든다. 서버는 LLM 을 호출�
 - 아웃라인은 4~20장, Title → Agenda → 최소 1개 Body → Closing 구조다.
 - 완성 요청은 별도 아웃라인 승인 없이 deck review와 Visual QA까지 진행한다.
 - 디자인 이후 발표 대본 작성·수정은 skills/ppt-speaker-script/SKILL.md를 따른다.
+- 슬라이드 생성 뒤 화면 문구 rubric 평가와 미달 슬라이드 재생성은 skills/ppt-copy-review/SKILL.md를 따른다.
 - 여러 편집 후 안정 체크포인트에서 export_html + export_pptx를 호출한다.
 - 최종 HTML은 사용 가능한 브라우저로 연다.
 - 시각 patch는 자동 적용하고 텍스트·데이터·요소 수·슬라이드 수 변경만 확인한다.

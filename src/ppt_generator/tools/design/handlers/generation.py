@@ -20,12 +20,17 @@ from ppt_generator.interfaces.index_validation import require_positive_slide_ind
 from ppt_generator.interfaces.output_models.slides import slide_spec_output_model
 from ppt_generator.interfaces.schemas import SlideOutline
 from ppt_generator.interfaces.spec_utils import lint_design_spec, lint_slide_spec
+from ppt_generator.interfaces.spec_utils.cognitive_load import (
+    compute_cognitive_load,
+    summarize_deck_load,
+)
 from ppt_generator.interfaces.utils import (
     complexity_to_budget_tokens,
     estimate_slide_complexity,
     parse_outline_json,
 )
 from ppt_generator.tools.design.backgrounds import _enforce_background_color
+from ppt_generator.tools.design.copy_review import wrap_revision_feedback
 from ppt_generator.tools.design.edit_context import (
     decode_signed_context,
     encode_signed_context,
@@ -174,6 +179,7 @@ def handle_prepare_design_slide(
     outline_json: str,
     total_slides: int,
     color_theme: str,
+    revision_feedback: str = "",
 ) -> str:
     """단일 슬라이드 design spec 생성 태스크를 조립한다.
 
@@ -215,6 +221,7 @@ def handle_prepare_design_slide(
         next_outline=next_outline,
         design_directives=directives,
         budget_tokens=budget_tokens,
+        review_feedback=wrap_revision_feedback(revision_feedback),
     )
     task["project_id"] = project_id
     task["slide_index"] = slide_index
@@ -341,6 +348,7 @@ def _ingest_design_slide_locked(
         result["slide_html_path"] = slide_html_path
     if overflow:
         result["overflow"] = overflow
+    result["cognitive_load"] = compute_cognitive_load(spec).to_dict()
 
     # 결정 13b — 단계적 lint.
     slide_lint = lint_slide_spec(
@@ -427,6 +435,8 @@ def handle_finalize_design_spec(
         )
     if cross_layer_errors:
         resp["cross_layer_errors"] = cross_layer_errors
+    if slides:
+        resp["cognitive_load_summary"] = summarize_deck_load(slides)
     if all_overflow:
         resp["overflow"] = all_overflow
     if slides_html_path:
