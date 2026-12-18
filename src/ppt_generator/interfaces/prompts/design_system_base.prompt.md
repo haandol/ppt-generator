@@ -80,7 +80,8 @@ help the audience grasp this slide's core message.
   before/after belong in shape position, size and connection with short labels, so the
   point is seen at a glance instead of read and decoded. Keep text for claims and
   definitions with no such form. Never invent relationships, data or proportions to
-  make a visual.
+  make a visual. State each fact once: do not restate in a caption or summary box what a
+  visual already shows, and let the title state the takeaway rather than list its values.
 </on_screen_copy>
 
 <animation_guidance>

@@ -262,6 +262,7 @@ def test_slide_prompts_remove_low_value_text_and_prefer_visuals() -> None:
         assert "Keep numbers, units," in copy, slide_type
         assert "Show rather than describe" in copy, slide_type
         assert "Never invent relationships, data or proportions" in copy, slide_type
+        assert "State each fact once" in copy, slide_type
     assert "prefer a visual that shows it" in DESIGN_SPEC_SYSTEM_PROMPTS["content"]
 
 
